@@ -166,6 +166,7 @@ pub struct AppState {
     pub custom_emoji: Vec<String>,
     custom_emoji_loaded: Option<Instant>,
     custom_emoji_task: Option<Task<()>>,
+    custom_emoji_deferred: bool,
     /// Personal Teams Free page-fetch session (ADR 0031); set once personal sync connects.
     pub personal_session: Option<session::Session>,
     /// File cache for inline images downloaded on the personal path (no Graph SyncEngine).
@@ -438,6 +439,7 @@ impl AppState {
             },
             custom_emoji_loaded: None,
             custom_emoji_task: None,
+            custom_emoji_deferred: false,
             personal_session: None,
             personal_image_cache: None,
             personal_realtime_started: false,
@@ -1011,7 +1013,7 @@ impl AppState {
     }
 
     pub fn custom_emoji_loading(&self) -> bool {
-        self.custom_emoji_task.is_some()
+        self.custom_emoji_deferred || self.custom_emoji_task.is_some()
     }
 
     /// All composers and reaction pickers in this account share one catalog and request.
@@ -1026,8 +1028,11 @@ impl AppState {
             return;
         }
         let Some(engine) = self.engine.clone() else {
+            // A cached chat can accept input before the account connects.
+            self.custom_emoji_deferred = true;
             return;
         };
+        self.custom_emoji_deferred = false;
         let receiver = crate::runtime::spawn(async move {
             chatsvc::custom_emojis::reaction_keys(engine.remote().session()).await
         });
@@ -2015,6 +2020,9 @@ impl AppState {
             BackendEvent::Engine(engine) => {
                 crate::agent_api::engine_ready(engine.clone(), cx);
                 self.engine = Some(engine);
+                if self.custom_emoji_deferred {
+                    self.load_custom_emoji(cx);
+                }
                 self.run_pending_calendar_load(cx);
                 self.load_work_hours(cx);
                 self.resend_outbox(cx);
