@@ -4,6 +4,7 @@ mod commands;
 mod escalation;
 mod media_ticks;
 mod peer_sdp;
+pub mod prejoin;
 mod setup;
 mod signaling_loop;
 mod stats;
