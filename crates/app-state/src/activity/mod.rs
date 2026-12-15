@@ -1,9 +1,11 @@
 mod actions;
 pub mod feed;
+mod link;
 pub mod server;
 pub mod service;
 
 pub use feed::{Actor, Entry, Filter, Kind};
+pub use link::{ActivityLink, AppLinkRule};
 pub use service::ActivityCenter;
 
 use crate::notify::Preview;

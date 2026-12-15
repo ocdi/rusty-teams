@@ -920,6 +920,65 @@ mod frames {
         assert_eq!(saved().as_deref(), Some("demo-channel-1-1"));
     }
 
+    #[gpui_kit::test]
+    fn external_activity_waits_for_confirmation_before_opening_or_marking_read(
+        cx: &mut TestAppContext,
+    ) {
+        const ROW: &str = "activity-row-demo-activity-updates";
+        let (window, state) = mount_prepared(cx, false, |state, cx| {
+            state
+                .read(cx)
+                .store
+                .set_meta("activity_filter", "unread")
+                .unwrap();
+        });
+        let mut visual = VisualTestContext::from_window(window, cx);
+        visual.simulate_resize(size(px(1280.), px(800.)));
+        visual.simulate_keystrokes("ctrl-1");
+        let click = |visual: &mut VisualTestContext, selector| {
+            collect(visual, Some(selector));
+            let bounds = visual.debug_bounds(selector).unwrap();
+            visual.simulate_click(bounds.center(), Default::default());
+        };
+        let saved = || {
+            state
+                .read_with(cx, |state, _| crate::notify::settings::load(&state.store))
+                .activity_links
+        };
+        click(&mut visual, ROW);
+        click(&mut visual, "activity-remember");
+        click(&mut visual, "activity-cancel");
+        assert!(cx.opened_url().is_none());
+        assert!(saved().is_empty());
+
+        // A native chat notification still opens directly.
+        click(&mut visual, "activity-row-demo-activity-1");
+        collect(&mut visual, None);
+        assert!(
+            visual
+                .debug_bounds("activity-row-demo-activity-1")
+                .is_none()
+        );
+        assert!(cx.opened_url().is_none());
+
+        // Cancel left the item in Unread. Only Open applies the checkbox.
+        click(&mut visual, ROW);
+        click(&mut visual, "activity-remember");
+        click(&mut visual, "activity-open");
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds(ROW).is_none());
+        assert_eq!(
+            cx.opened_url().as_deref(),
+            Some("https://teams.microsoft.com/l/entity/demo-updates/weekly")
+        );
+        assert_eq!(saved()[0].app, "Updates");
+
+        click(&mut visual, "activity-filter-all");
+        click(&mut visual, ROW);
+        collect(&mut visual, None);
+        assert!(visual.debug_bounds("activity-open").is_none());
+    }
+
     /// Activity shows the conversation, so a chat only kept behind the calendar must not open there.
     #[gpui_kit::test]
     fn leaving_a_restored_calendar_forgets_the_chat_nobody_opened(cx: &mut TestAppContext) {

@@ -30,6 +30,8 @@ use crate::people::resolve_names;
 use crate::theme;
 use crate::views::shell::chat_list_resize::LiveChatListWidth;
 
+mod external;
+
 const AVATAR_SIZE: f32 = 32.;
 const KIND_MARKER_SIZE: f32 = 16.;
 const BUTTON_SIZE: f32 = 32.;
@@ -52,7 +54,7 @@ pub enum ActivityPanelEvent {
     Open {
         conversation_id: String,
         message_id: String,
-        link: Option<String>,
+        activity_id: Option<String>,
     },
 }
 
@@ -133,14 +135,11 @@ impl ActivityPanel {
                 .messages_by_id(&entry.conversation_id, std::slice::from_ref(reply_id))
                 .is_ok_and(|found| !found.is_empty())
         });
-        let event = ActivityPanelEvent::Open {
+        cx.emit(ActivityPanelEvent::Open {
             conversation_id: entry.conversation_id.clone(),
             message_id: stored_reply.unwrap_or_else(|| entry.message_id.clone()),
-            link: entry.link.clone(),
-        };
-        self.activity
-            .update(cx, |activity, cx| activity.mark_read(id, cx));
-        cx.emit(event);
+            activity_id: Some(id.to_owned()),
+        });
     }
 
     fn filter_pill(&self, filter: Filter, cx: &mut Context<Self>) -> impl IntoElement {
@@ -149,6 +148,7 @@ impl ActivityPanel {
             .id(ElementId::Name(
                 format!("activity-filter-{}", filter.label()).into(),
             ))
+            .debug_selector(move || format!("activity-filter-{}", filter.key()))
             .h(px(24.))
             .px(px(12.))
             .flex()
@@ -363,7 +363,7 @@ impl ActivityPanel {
         cx.emit(ActivityPanelEvent::Open {
             conversation_id: pending.conversation_id.clone(),
             message_id: pending.jump_message_id().to_owned(),
-            link: None,
+            activity_id: None,
         });
     }
 }

@@ -159,7 +159,7 @@ pub struct Entry {
     pub read: bool,
     pub counts_for_bell: bool,
     pub source_label: Option<String>,
-    pub link: Option<String>,
+    pub link: Option<super::ActivityLink>,
     pub reply_id: Option<String>,
     pub title: Option<String>,
     pub event_range: Option<(DateTime<Utc>, DateTime<Utc>)>,

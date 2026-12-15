@@ -393,21 +393,23 @@ impl AppShell {
             )
         });
         let panel_subscriptions = [
-            cx.subscribe(
+            cx.subscribe_in(
                 &activity_panel,
-                |this, _, event: &ActivityPanelEvent, cx| match event {
+                window,
+                |this, panel, event: &ActivityPanelEvent, window, cx| match event {
                     ActivityPanelEvent::OpenSettings => this.state.update(cx, |state, cx| {
                         state.open_settings(SettingsSection::Notifications, cx)
                     }),
                     ActivityPanelEvent::Open {
                         conversation_id,
                         message_id,
-                        link,
+                        activity_id,
                     } => {
-                        if !this.open_message(conversation_id, message_id, cx)
-                            && let Some(link) = link
-                        {
-                            app_base::open_link::open_url(cx, link);
+                        let opened = this.open_message(conversation_id, message_id, cx);
+                        if let Some(id) = activity_id {
+                            panel.update(cx, |panel, cx| {
+                                panel.finish_open(id, opened, &this.notifications, window, cx)
+                            });
                         }
                     }
                 },

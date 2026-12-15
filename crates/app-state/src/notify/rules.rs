@@ -79,6 +79,7 @@ pub struct Settings {
     pub show_in_tray: bool,
     pub close_to_tray: bool,
     pub mute_in_calls: bool,
+    pub activity_links: Vec<crate::activity::AppLinkRule>,
     pub sounds: SoundSettings,
 }
 
@@ -91,6 +92,7 @@ impl Default for Settings {
             show_in_tray: true,
             close_to_tray: true,
             mute_in_calls: false,
+            activity_links: Vec::new(),
             sounds: SoundSettings::default(),
         }
     }

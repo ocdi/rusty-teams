@@ -48,6 +48,10 @@ fn serialize(settings: &Settings) -> String {
         ),
         ("corner".to_owned(), settings.corner.key().to_owned()),
         ("taskbar_flash".to_owned(), settings.flash.to_string()),
+        (
+            "activity_links".to_owned(),
+            serde_json::to_string(&settings.activity_links).unwrap_or_default(),
+        ),
         ("show_in_tray".to_owned(), settings.show_in_tray.to_string()),
         (
             "close_to_tray".to_owned(),
@@ -82,6 +86,9 @@ fn parse(text: &str) -> Settings {
             "sound_when_busy" => sounds.sound_when_busy = flag,
             "corner" => settings.corner = Corner::from_key(value).unwrap_or_default(),
             "taskbar_flash" => settings.flash = flag,
+            "activity_links" => {
+                settings.activity_links = serde_json::from_str(value).unwrap_or_default()
+            }
             "show_in_tray" => settings.show_in_tray = flag,
             "close_to_tray" => settings.close_to_tray = flag,
             "mute_in_calls" => settings.mute_in_calls = flag,
@@ -120,6 +127,10 @@ mod tests {
             show_in_tray: false,
             close_to_tray: false,
             mute_in_calls: true,
+            activity_links: serde_json::from_str(
+                r#"[{"app":"Updates","origin":"https://teams.microsoft.com","entity_app":"a"}]"#,
+            )
+            .unwrap(),
             sounds: SoundSettings {
                 notification_sound: false,
                 notification_sound_type: AlertSound::Ping,
