@@ -12,15 +12,17 @@ builds every platform and publishes version tags.
 
 ## Decision
 
-On pushes to `ocdi/rusty-teams` main and on manual runs, build just the amd64
-deb with the existing Ubuntu 22.04 packaging script. Append `+ocdi.<run>.<attempt>`
+Build the amd64 deb only on manual request in `ocdi/rusty-teams` so pushes
+can run tests without rebuilding the installer. Use the existing Ubuntu 22.04
+packaging script. Append `+ocdi.<run>.<attempt>`
 to the workspace version so apt can order successive builds. Install the package
 on the runner before uploading it as a single GitHub Actions artifact.
 
 ## Consequences
 
-Sign in to GitHub, open [Ubuntu .deb](https://github.com/ocdi/rusty-teams/actions/workflows/ubuntu-deb.yml),
-and download the `.deb` from a successful run. From the download directory, run
+Open [Ubuntu .deb](https://github.com/ocdi/rusty-teams/actions/workflows/ubuntu-deb.yml)
+and select **Run workflow**, or run `gh workflow run ubuntu-deb.yml -R ocdi/rusty-teams`.
+Download the `.deb` from the successful run. From the download directory, run
 `sudo apt install ./<filename>.deb` with the downloaded filename. Repeat to upgrade.
 The artifacts expire under the repository's retention policy. No release tag or
 write token is needed.
