@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-15
 ---
 
-# ADR 0042: Ubuntu builds for the ocdi fork
+# ADR ocdi-0001: Ubuntu builds for the ocdi fork
 
 ## Context
 
