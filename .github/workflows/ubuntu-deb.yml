@@ -1,0 +1,65 @@
+name: Ubuntu .deb
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    if: github.repository == 'ocdi/rusty-teams'
+    # Match the release build's glibc floor (Ubuntu 22.04 and newer).
+    runs-on: ubuntu-22.04
+    timeout-minutes: 90
+    env:
+      CC: clang-21
+      CXX: clang++-21
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_LINKER: clang-21
+      RUSTY_TEAMS_MAINTAINER: ocdi <ocdi@users.noreply.github.com>
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/setup-linux
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: deb-ubuntu-22.04
+
+      - name: Install packaging tools
+        env:
+          NFPM_VERSION: 2.48.0
+          NFPM_SHA256: 787af76e172dd5fc7cedf4d7c5a090a2f62be9001557a4db1103e270f90ddefd
+        run: |
+          sudo apt-get install --no-install-recommends -y desktop-file-utils appstream
+          curl -fsSL -o "$RUNNER_TEMP/nfpm.deb" \
+            "https://github.com/goreleaser/nfpm/releases/download/v$NFPM_VERSION/nfpm_${NFPM_VERSION}_amd64.deb"
+          echo "$NFPM_SHA256  $RUNNER_TEMP/nfpm.deb" | sha256sum -c -
+          sudo dpkg -i "$RUNNER_TEMP/nfpm.deb"
+
+      - name: Build Ubuntu package
+        run: |
+          source packaging/env.sh
+          export RUSTY_TEAMS_VERSION="${VERSION}+ocdi.${GITHUB_RUN_NUMBER}.${GITHUB_RUN_ATTEMPT}"
+          packaging/linux/package.sh --formats deb
+
+      - name: Check installation
+        run: |
+          sudo apt-get install --no-install-recommends -y ./dist/release/*.deb
+          test -x /usr/bin/teams
+          desktop-file-validate /usr/share/applications/rusty-teams.desktop
+          dpkg-query -W rusty-teams
+          sha256sum dist/release/*.deb >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          path: dist/release/*.deb
+          archive: false
+          if-no-files-found: error
