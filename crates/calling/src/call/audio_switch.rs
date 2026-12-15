@@ -188,6 +188,25 @@ pub(super) fn silence_for_hold(
     }
 }
 
+pub(super) fn meeting_audio<'a>(
+    held: bool,
+    muted: bool,
+    no_audio: bool,
+    audio: Option<&AudioSetup>,
+    software: Option<&SoftwareAudio>,
+    receivers: impl Iterator<Item = &'a RtcAudioTrack>,
+) {
+    let silent = held || no_audio;
+    silence_for_hold(silent, muted, audio, software);
+    // Software mute only covers microphone samples, not shared computer sound.
+    if let Some(software) = software {
+        software.track.set_enabled(!silent);
+    }
+    for track in receivers {
+        track.set_enabled(!silent);
+    }
+}
+
 pub(super) fn swap_audio_track(peer: &PeerConnection, track: &RtcAudioTrack) -> Result<()> {
     let sender = peer
         .senders()
@@ -340,6 +359,43 @@ pub(super) async fn record_track(
             let second: Vec<i16> = std::mem::take(&mut recording.current_second);
             let summary = (rms(&second), tone_ratio(&second, tone_hz));
             recording.per_second.push(summary);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn meeting_hold_isolates_both_directions_and_restores_only_allowed_audio() {
+        let factory = devices::shared_factory();
+        let device = DeviceChoice::SystemDefault;
+        let track = || AudioSetup::start(&factory, AudioMode::Silence, 0., &device, &device);
+        let (mic, speaker, replacement, other) = (track(), track(), track(), track());
+        let apply = |held, muted, no_audio| {
+            meeting_audio(
+                held,
+                muted,
+                no_audio,
+                Some(&mic),
+                None,
+                [&speaker.track, &replacement.track].into_iter(),
+            );
+        };
+        apply(true, false, false);
+        assert!(!mic.track.enabled());
+        assert!(!speaker.track.enabled() && !replacement.track.enabled());
+        assert!(other.track.enabled());
+        apply(false, true, false);
+        assert!(!mic.track.enabled());
+        assert!(speaker.track.enabled() && replacement.track.enabled());
+        apply(false, false, true);
+        assert!(!mic.track.enabled() && !speaker.track.enabled());
+        apply(false, false, false);
+        assert!(mic.track.enabled() && speaker.track.enabled());
+        for audio in [mic, speaker, replacement, other] {
+            audio.stop().await;
         }
     }
 }

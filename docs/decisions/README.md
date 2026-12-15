@@ -58,6 +58,7 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0042](0042-macos-parks-the-idle-teams-tab.md) | macOS parks the idle Teams tab too |
 | [0043](0043-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
 | [0044](0044-prejoin-roster-lifetime.md) | Tie the meeting preview roster to the pending join |
+| [0045](0045-switching-meetings.md) | Wait for local media hold before switching meetings |
 | [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
 
 Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` are proposed. `0027` supersedes `0006`. `0041` is proposed to supersede `0017`. `0032` replaces the "no rename" line of `0013`. `0042` extends `0022` to macOS. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).
