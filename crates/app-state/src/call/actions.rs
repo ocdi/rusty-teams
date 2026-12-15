@@ -364,6 +364,11 @@ impl AppState {
         cx: &mut Context<Self>,
     ) -> Option<CallHandle> {
         if self.mode.demo {
+            // GPUI tests can drive the call on their own thread instead of teams-net.
+            #[cfg(test)]
+            if let Some(handle) = self.next_demo_call.take() {
+                return Some(handle);
+            }
             return Some(start_demo_call(demo));
         }
         if self.mode.read_only {
