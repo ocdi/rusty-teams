@@ -144,6 +144,10 @@ impl Roster {
     }
 
     pub fn apply(&mut self, body: &Value) -> bool {
+        self.apply_update(body, false)
+    }
+
+    fn apply_update(&mut self, body: &Value, infer_active: bool) -> bool {
         let before = self.members.clone();
         let old_lobby_count = self.lobby_count;
         if let Some(count) = body["participantCounts"]["lobbyParticipants"].as_u64() {
@@ -152,13 +156,10 @@ impl Roster {
         let Some(participants) = body["participants"].as_object() else {
             return self.lobby_count != old_lobby_count;
         };
-        // MultiPartyEndpoint is a full membership list, not a delta. Presence
-        // in the list can be the only indication that a participant is active.
-        let full = body["type"] == "MultiPartyEndpoint";
         for (mri, participant) in participants {
-            let state = participant["state"]
-                .as_str()
-                .or_else(|| (full && participant["endpoints"].is_object()).then_some(ACTIVE));
+            let state = participant["state"].as_str().or_else(|| {
+                (infer_active && participant["endpoints"].is_object()).then_some(ACTIVE)
+            });
             let departed = participant.is_null() || state == Some("inactive");
             if state.is_none() && !departed {
                 continue;
@@ -213,9 +214,19 @@ impl Roster {
 
     /// A conversation answer lists everyone present; deltas only ever name who changed.
     pub fn apply_snapshot(&mut self, snapshot: &Value) -> bool {
+        self.apply_full(snapshot, false)
+    }
+
+    pub(crate) fn apply_preview_snapshot(&mut self, snapshot: &Value) {
+        // Only the preview interprets stateless endpoints. It checks `joined`
+        // before showing them; a live call also has roster-only subscribers.
+        self.apply_full(snapshot, snapshot["type"] == "MultiPartyEndpoint");
+    }
+
+    fn apply_full(&mut self, snapshot: &Value, infer_active: bool) -> bool {
         let before = self.members.clone();
         let old_lobby_count = self.lobby_count;
-        self.apply(snapshot);
+        self.apply_update(snapshot, infer_active);
         if let (Some(sequence), Some(listed)) = (
             snapshot["sequenceNumber"].as_u64(),
             snapshot["participants"].as_object(),
@@ -758,6 +769,20 @@ mod tests {
         roster.apply(&delta(json!({"8:orgid:a": local})));
         assert!(roster.members()[0].muted);
         assert!(!roster.members()[0].server_muted);
+    }
+
+    #[test]
+    fn live_rosters_do_not_infer_membership_from_preview_endpoints() {
+        let body = json!({"type":"MultiPartyEndpoint", "sequenceNumber":5, "participants":{
+            "subscriber":{"endpoints":{"ep":{}}},
+            "preheated":{"endpoints":{"ep":{"call":{}, "endpointState":{"endpointProperties":{"preheatProperties":1}}}}},
+            "waiting":{"state":"active", "endpoints":{"ep":{"lobby":{}}}}
+        }});
+        let mut roster = Roster::default();
+        roster.apply_snapshot(&body);
+        roster.apply(&body);
+        assert_eq!(roster.entries().len(), 1);
+        assert_eq!(roster.lobby_mris(), ["waiting"]);
     }
 
     #[test]
