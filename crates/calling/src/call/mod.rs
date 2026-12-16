@@ -6,6 +6,7 @@ mod media_ticks;
 mod mic_start;
 mod peer_sdp;
 pub mod prejoin;
+mod recovery;
 mod setup;
 mod signaling_loop;
 mod stats;
@@ -564,7 +565,9 @@ async fn drive(
     report: &mut CallReport,
 ) -> Result<()> {
     let mut resolved = options.clone();
+    let mut endpoints = inner.endpoint.subscribe();
     let mut session = setup::prepare(inner, &mut resolved, timeline, plan, live, control).await?;
+    let mut recovery = recovery::Recovery::default();
     let options = &resolved;
     loop {
         mic_start::settle_microphone(&mut session, options, live, control, state, timeline);
@@ -611,7 +614,30 @@ async fn drive(
             && session.glare_resend.is_none()
             && reconnect_deadline.is_some_and(|end| end > Instant::now());
         let wake = tokio::select! {
-            Some(callback) = session.callbacks.recv() => DriveWake::Callback(callback),
+            Some(callback) = session.callbacks.recv() => DriveWake::Callback(Incoming::Push(callback)),
+            Ok(()) = endpoints.changed() => {
+                recovery.schedule();
+                continue;
+            }
+            result = recovery.next() => {
+                if endpoints.has_changed().unwrap_or(false) {
+                    recovery.schedule();
+                    continue;
+                }
+                let Some(result) = result else {
+                    let links = inner.refresh_route(session.links.call_id());
+                    timeline.record("callback recovery", if links == session.links {
+                        "refreshing links, address unchanged"
+                    } else {
+                        "refreshing links, address changed"
+                    });
+                    session.links = links;
+                    recovery.start(&session.remote, &session.links, session.keep_alive_link.clone());
+                    continue;
+                };
+                let Some(snapshot) = recovery.finish(result, timeline) else { continue };
+                DriveWake::Callback(Incoming::Snapshot(snapshot))
+            }
             Some(result) = session.echo_add_rx.recv(), if echo_add_pending => DriveWake::EchoAdd(result),
             Some(event) = session.current.events.recv() => DriveWake::Peer(event),
             Some(event) = next_peer_event(&mut session.next) => DriveWake::NextPeer(event),
@@ -897,8 +923,13 @@ async fn drive(
     Ok(())
 }
 
+enum Incoming {
+    Push(TrouterCallback),
+    Snapshot(serde_json::Value),
+}
+
 enum DriveWake {
-    Callback(TrouterCallback),
+    Callback(Incoming),
     EchoAdd(Result<()>),
     Peer(PeerEvent),
     NextPeer(PeerEvent),
