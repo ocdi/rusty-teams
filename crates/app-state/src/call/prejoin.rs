@@ -131,7 +131,15 @@ pub struct MeetingJoin {
 }
 
 #[derive(Debug, Clone)]
+struct PreviewDevices {
+    camera: calling::DeviceChoice,
+    input: calling::DeviceChoice,
+    output: calling::DeviceChoice,
+}
+
+#[derive(Debug, Clone)]
 pub struct PendingJoin {
+    devices: PreviewDevices,
     pub id: u64,
     pub join: MeetingJoin,
     pub separate_window: bool,
@@ -141,6 +149,7 @@ pub struct PendingJoin {
 }
 
 pub(super) struct ConfirmedJoin {
+    devices: PreviewDevices,
     join: MeetingJoin,
     video: Option<(BackgroundPick, calling::VideoQuality)>,
 }
@@ -195,12 +204,33 @@ impl AppState {
             id: self.prejoin_count,
             join,
             separate_window: self.call.is_some(),
+            devices: PreviewDevices {
+                camera: self.call_camera.clone(),
+                input: self.call_input.clone(),
+                output: self.call_output.clone(),
+            },
             attendance,
             background: self.call_background.clone(),
             quality: self.call_video_quality,
         });
         self.new_chat = false;
         cx.notify();
+    }
+
+    pub fn set_preview_devices(
+        &mut self,
+        id: u64,
+        camera: calling::DeviceChoice,
+        input: calling::DeviceChoice,
+        output: calling::DeviceChoice,
+    ) {
+        if let Some(pending) = self.prejoin.as_mut().filter(|join| join.id == id) {
+            pending.devices = PreviewDevices {
+                camera,
+                input,
+                output,
+            };
+        }
     }
 
     pub fn confirm_prejoin(
@@ -217,6 +247,7 @@ impl AppState {
         mic.observe_attendance(pending.attendance().count);
         drop(pending.attendance);
         let pending = ConfirmedJoin {
+            devices: pending.devices,
             join: pending.join,
             video: pending
                 .separate_window
@@ -257,6 +288,11 @@ impl AppState {
         options: &JoinOptions,
         cx: &mut Context<Self>,
     ) {
+        // Apply the devices shown in this preview only after Hold is acknowledged.
+        // The live meeting may have changed the defaults in the meantime.
+        self.save_call_camera(pending.devices.camera);
+        self.save_call_input(pending.devices.input);
+        self.save_call_output(pending.devices.output);
         self.connect_meeting(pending.join, options, pending.video, cx);
     }
 

@@ -18,6 +18,7 @@ pub(super) struct Live {
     pub(super) callbacks: Option<mpsc::UnboundedReceiver<TrouterCallback>>,
     pub(super) route_id: Option<String>,
     pub(super) call_legs: Vec<String>,
+    pub(super) meeting_parked: bool,
     pub(super) skip_leave: bool,
     pub(super) cancel_leave: bool,
     pub(super) video_tasks: Vec<JoinHandle<()>>,
@@ -92,7 +93,10 @@ pub(super) async fn tear_down(
     if crate::noise_stage::overloaded() {
         timeline.record("noise suppression", "DeepFilterNet too slow, WebRTC only");
     }
-    crate::noise_stage::clear();
+    // The active meeting owns the process-wide capture hook.
+    if !live.meeting_parked {
+        crate::noise_stage::clear();
+    }
     // Stop keep-alive / broker first so Teams does not see us as still present.
     live.broker_running.store(false, Ordering::SeqCst);
     if let Some(broker) = live.broker.take() {
