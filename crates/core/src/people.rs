@@ -293,7 +293,7 @@ impl<R: Remote> SyncEngine<R> {
                 let members = match self.remote.channel_members(team, channel).await {
                     Err(error) if missing_graph_scope(&error) => {
                         // Use this exact thread, including in private and shared channels.
-                        self.remote.chat_members(channel).await?
+                        self.remote.channel_roster(channel).await?
                     }
                     result => result?,
                 };

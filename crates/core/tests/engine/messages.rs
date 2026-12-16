@@ -745,6 +745,16 @@ async fn channel_mentions_use_team_cards_and_the_exact_thread_when_graph_needs_l
     private.membership_type = Some("private".into());
     engine.store().upsert_channels(&[private]).unwrap();
 
+    let bare = engine.mention_candidates("private", "@", 8).await.unwrap();
+    assert_eq!(
+        bare[0].to_mention(),
+        MentionInput::user("quiet", "Ada Artist")
+    );
+    assert!(
+        !bare
+            .iter()
+            .any(|c| matches!(c, MentionCandidate::Person(p) if p.user_id == ME))
+    );
     let tags = engine
         .mention_candidates("private", "@artists", 8)
         .await
@@ -764,11 +774,17 @@ async fn channel_mentions_use_team_cards_and_the_exact_thread_when_graph_needs_l
         .unwrap();
     assert_eq!(
         people[0].to_mention(),
-        MentionInput::user("user-ada", "Ada Example")
+        MentionInput::user("quiet", "Ada Artist")
     );
     let calls = fake.calls();
     assert!(calls.contains(&format!("cards {CHANNEL}")));
-    assert!(calls.contains(&"thread members private".to_owned()));
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|c| c.starts_with("full roster "))
+            .collect::<Vec<_>>(),
+        ["full roster private"]
+    );
     assert!(!calls.iter().any(|call| call.starts_with("search ")));
 }
 

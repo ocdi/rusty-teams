@@ -57,6 +57,7 @@ Token audiences (not requests): `crates/session/src/scope.rs` - `ic3.teams.offic
 | `/users/ME/drafts?view&pageSize&startTime` | GET | `crates/chatsvc/src/drafts.rs` | scheduled messages | R | no |
 | `/users/ME/drafts`, `/users/ME/drafts/{id}` | POST, PUT, DELETE | `crates/chatsvc/src/drafts.rs` | create, reschedule, cancel scheduled message | W | no |
 | `/threads/{id}/consumptionhorizons` | GET | `crates/chatsvc/src/receipts.rs` | member read receipts | R | no - no per-member read horizons in Graph |
+| `/threads/{id}/members?view=msnp24Equivalent&selectMemberRoles=User%7CAdmin%7CGuest&pageSize=100` | GET | `crates/chatsvc/src/chat_listing.rs` | paged channel mention roster | R | yes, channel members when permitted |
 | `/threads/{id}/properties?name=picture` | PUT | `crates/chatsvc/src/members.rs` (`set_picture`) | group chat picture (`URL@` + AMS `avatar_fullsize` view) | W | no - Graph has no chat picture |
 | `/agents/{botMri}/invoke` (fallback region `de`) | POST | `crates/chatsvc/src/cards.rs` | adaptive card action invoke | W | no - Bot Framework invoke |
 

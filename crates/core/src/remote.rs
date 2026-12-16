@@ -67,6 +67,9 @@ pub trait Remote {
     async fn chats_at(&self, next_link: &str) -> Result<ChatsPage>;
     async fn chat(&self, chat_id: &str) -> Result<Chat>;
     async fn chat_members(&self, chat_id: &str) -> Result<Vec<Member>>;
+    async fn channel_roster(&self, _channel_id: &str) -> Result<Vec<Member>> {
+        Err(Error::Unsupported("channel roster"))
+    }
     async fn joined_teams(&self) -> Result<Vec<Team>>;
     async fn channels_for_teams(&self, team_ids: &[String]) -> Result<Vec<Result<Vec<Channel>>>>;
     /// The newest page of a chat, or with `older_link` the page behind a `next_link` of it.
@@ -713,6 +716,12 @@ impl Remote for Graph {
 
     async fn chat_members(&self, chat_id: &str) -> Result<Vec<Member>> {
         NativeChats::new(self.session()).members(chat_id).await
+    }
+
+    async fn channel_roster(&self, channel_id: &str) -> Result<Vec<Member>> {
+        NativeChats::new(self.session())
+            .channel_members(channel_id)
+            .await
     }
 
     async fn joined_teams(&self) -> Result<Vec<Team>> {

@@ -281,10 +281,15 @@ impl Remote for Handle {
         })
     }
 
-    async fn chat_members(&self, chat_id: &str) -> Result<Vec<Member>> {
-        if self.missing_mention_scopes {
-            self.record(format!("thread members {chat_id}"));
-        }
+    async fn channel_roster(&self, channel_id: &str) -> Result<Vec<Member>> {
+        self.record(format!("full roster {channel_id}"));
+        Ok(vec![
+            serde_json::from_value(json!({"userId":ME,"displayName":"Me Myself"})).unwrap(),
+            serde_json::from_value(json!({"userId":"quiet","displayName":"Ada Artist"})).unwrap(),
+        ])
+    }
+
+    async fn chat_members(&self, _chat_id: &str) -> Result<Vec<Member>> {
         let ada = if *self.omit_member_email.lock().unwrap() {
             json!({"userId": "user-ada", "tenantId": "tenant-1", "displayName": "Ada Example"})
         } else {
