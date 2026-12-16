@@ -686,21 +686,37 @@ pub(super) async fn on_keep_alive(
     Ok(DriveStep::Stay)
 }
 
-pub(super) async fn restart_ice(
+async fn send_restart_offer(
     s: &mut DriveState,
-    live: &Live,
-    state: &mut CallState,
-    control: &mut CallControl,
+    options: &CallOptions,
+    live: &mut Live,
     timeline: &Timeline,
-) -> DriveStep {
-    s.restart_requested = false;
-    s.restart_attempted = true;
+    replace: bool,
+) -> Result<()> {
+    if replace {
+        // Teams web resetReconnectSession creates a second media session and
+        // sends newOffer on the existing meeting leg. Promote only on Connected.
+        let pending = start_escalation(
+            &s.factory,
+            &s.grant,
+            options,
+            outgoing_track(s.software_audio.as_ref(), &s.track),
+            &s.remote,
+            &s.links,
+            &s.media_leg_id,
+            &s.media_links,
+            s.current.data_channel.is_some(),
+        )
+        .await?;
+        if let Some(media) = &pending.offered {
+            timeline.record_sdp("recovery offer", &media.signaled.sdp);
+        }
+        live.peers.push(pending.session.peer.clone());
+        s.next = Some(pending);
+        return Ok(());
+    }
     s.current.gathered.restart(&s.current.peer);
-    timeline.record(
-        "ICE restart",
-        "requesting a new transport on the current media leg",
-    );
-    let restart = offer_same_peer(
+    let (browser_offer, signaled, reply_tags) = offer_same_peer(
         &s.current,
         s.local_video.share_mid(),
         &s.layout_plan,
@@ -714,11 +730,55 @@ pub(super) async fn restart_ice(
         &s.media_leg_id,
         &s.media_links,
         &mut s.negotiator,
-    );
+    )
+    .await?;
+    s.same_peer = Some(SamePeerOffer {
+        browser_offer,
+        signaled,
+        change: Change::IceRestart,
+        reply_tags,
+    });
+    s.same_peer_deadline = Some(Instant::now() + SAME_PEER_ANSWER_LIMIT);
+    s.same_peer_grace_until = None;
+    Ok(())
+}
+
+fn begin_replacement(
+    negotiator: &mut MediaNegotiator,
+    meeting: bool,
+    layout: Layout,
+    held: bool,
+) -> bool {
+    // A fresh conference offer sends audio. Held meetings must keep their
+    // inactive directions, and direct calls must keep their direct layout.
+    meeting && layout == Layout::Conference && !held && negotiator.begin_conference_upgrade()
+}
+
+pub(super) async fn restart_ice(
+    s: &mut DriveState,
+    options: &CallOptions,
+    inner: &Inner,
+    live: &mut Live,
+    state: &mut CallState,
+    control: &mut CallControl,
+    timeline: &Timeline,
+) -> DriveStep {
+    s.restart_requested = false;
+    s.restart_attempted = true;
+    let held = s.local_hold || s.signaling_hold();
+    let replace = begin_replacement(&mut s.negotiator, s.is_meeting, s.layout, held);
+    let detail = if replace {
+        "replacing media connection inside meeting"
+    } else {
+        "attempting ICE restart"
+    };
+    inner.emit(crate::engine::EngineEvent::CallbackRecovery(detail));
+    timeline.record("ICE restart", detail);
     let deadline = s
         .reconnect_deadline
         .expect("reconnecting call has a deadline");
     let offer_deadline = deadline.min(Instant::now() + ICE_RESTART_OFFER_LIMIT);
+    let restart = send_restart_offer(s, options, live, timeline, replace);
     match control
         .until_hangup(tokio::time::timeout_at(offer_deadline, restart))
         .await
@@ -752,23 +812,23 @@ pub(super) async fn restart_ice(
             return DriveStep::Stop;
         }
         Ok(Err(_)) => {
-            discard_restart_offer(&s.current.peer, &mut s.negotiator).await;
+            if replace {
+                s.negotiator.escalation_failed();
+            } else {
+                discard_restart_offer(&s.current.peer, &mut s.negotiator).await;
+            }
             timeline.record(
                 "ICE restart offer timed out",
                 "waiting for transport recovery",
             );
         }
-        Ok(Ok(Ok((browser_offer, signaled, reply_tags)))) => {
-            s.same_peer = Some(SamePeerOffer {
-                browser_offer,
-                signaled,
-                change: Change::IceRestart,
-                reply_tags,
-            });
-            s.same_peer_deadline = Some(Instant::now() + SAME_PEER_ANSWER_LIMIT);
-            s.same_peer_grace_until = None;
+        Ok(Ok(Ok(()))) => {}
+        Ok(Ok(Err(error))) => {
+            if replace {
+                s.negotiator.escalation_failed();
+            }
+            timeline.record("ICE restart offer failed", error.to_string());
         }
-        Ok(Ok(Err(error))) => timeline.record("ICE restart offer failed", error.to_string()),
     }
     DriveStep::Stay
 }
@@ -783,6 +843,36 @@ async fn discard_restart_offer(peer: &PeerConnection, negotiator: &mut MediaNego
 #[cfg(test)]
 mod restart_timeout_tests {
     use super::*;
+
+    #[test]
+    fn meeting_recovery_routes_the_answer_to_the_replacement_only() {
+        let mut negotiation = MediaNegotiator::default();
+        negotiation.on_acceptance(true, false);
+        let replace =
+            |neg: &mut MediaNegotiator| begin_replacement(neg, true, Layout::Conference, false);
+        assert!(replace(&mut negotiation));
+        assert!(!negotiation.begin_same_peer_offer());
+        negotiation.escalation_failed();
+        assert!(replace(&mut negotiation));
+        assert_eq!(negotiation.on_media_answer(), MediaAction::ApplyOnNewPeer);
+        assert_eq!(negotiation.on_media_answer(), MediaAction::Ignore);
+        assert!(negotiation.begin_same_peer_offer());
+    }
+
+    #[test]
+    fn held_and_direct_calls_keep_their_original_media_session() {
+        for (meeting, layout, held) in [
+            (true, Layout::Conference, true),
+            (false, Layout::Conference, false),
+            (false, Layout::OneToOne, false),
+        ] {
+            let mut negotiation = MediaNegotiator::default();
+            negotiation.on_acceptance(layout == Layout::Conference, false);
+            assert!(!begin_replacement(&mut negotiation, meeting, layout, held));
+            assert!(negotiation.begin_same_peer_offer());
+            assert_eq!(negotiation.on_media_answer(), MediaAction::ApplyOnSamePeer);
+        }
+    }
 
     #[tokio::test]
     async fn a_timed_out_restart_releases_the_peer_for_another_offer() {
