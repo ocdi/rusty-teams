@@ -22,8 +22,8 @@ use super::end_screen::{CallEndScreen, end_tone};
 use super::features::{TransferCandidate, room_closed_move};
 use super::media::CallMedia;
 use super::mic::save_mic;
-use super::model::{ActiveCall, CallKind, CallModel, ConsultTransfer, ended_notice};
-use super::prejoin::{DemoMeeting, MeetingJoin};
+use super::model::{ActiveCall, CallKind, CallModel, ConsultTransfer, MeetingRejoin, ended_notice};
+use super::prejoin::{AudioChoice, DemoMeeting, JoinOptions, MeetingJoin};
 use super::report::{
     CallRecorder, OwnIdentity, PendingReport, REPORT_FALLBACK, ReportFiles, ReportStep,
     SETTING_META_KEY, SharedFiles, SharedRecorder, missing_diagnostics_notice, shared,
@@ -799,6 +799,9 @@ impl AppState {
         let local_share_before = call.model.local_share_source.is_some();
         let lobby_before = call.model.lobby_mris();
         let held = matches!(update, CallUpdate::Hold(calling::HoldState::Local));
+        let was_reconnecting = call.model.is_reconnecting();
+        let joining_again =
+            call.meeting_rejoin == MeetingRejoin::Attempted && call.model.is_connecting();
         call.model.apply(update);
         if call.model.someone_entered_the_lobby(&lobby_before)
             && call
@@ -847,6 +850,26 @@ impl AppState {
             call.model.kind,
             elapsed.map(|value| value.as_millis()).unwrap_or(0)
         ));
+        // Only a previously connected meeting that exhausted media recovery can
+        // rejoin. A direct or group call would ring people again.
+        let rejoin = if was_reconnecting
+            && reason == EndReason::Dropped
+            && call.meeting_rejoin == MeetingRejoin::Available
+            && call.model.kind == CallKind::Meeting
+            && call.model.hold == calling::HoldState::Active
+            && !call.model.lobby
+            && call.model.breakout.is_none()
+            && call.pending_move.is_none()
+            && call.consult.is_none()
+            && self.held_call.is_none()
+            && self.meeting_switch.is_none()
+            && self.prejoin.is_none()
+            && !self.call_elsewhere
+        {
+            meeting_retry(call)
+        } else {
+            None
+        };
         let consult = call.consult.take();
         let notice = match &consult {
             Some(consult) if consult.transfer == ConsultTransfer::Done => {
@@ -867,11 +890,16 @@ impl AppState {
             && consult
                 .as_ref()
                 .is_none_or(|consult| consult.transfer != ConsultTransfer::Done);
-        if let Some(tone) = end_tone(call.model.kind, next_move.is_some()) {
+        if let Some(tone) = end_tone(call.model.kind, next_move.is_some() || rejoin.is_some()) {
             cx.emit(AppEvent::CallTone(tone));
         }
+        let screen_reason = if joining_again && matches!(reason, EndReason::Failed(_)) {
+            &EndReason::Dropped
+        } else {
+            &reason
+        };
         let end_screen = (call.viewing && !back_to_held && next_move.is_none())
-            .then(|| CallEndScreen::for_call(call, &reason))
+            .then(|| CallEndScreen::for_call(call, screen_reason))
             .flatten();
         call.pictures.clear(cx);
         if let Some(thread) = call.chat_thread() {
@@ -886,6 +914,15 @@ impl AppState {
             self.restore_held_call(held, cx);
         }
         self.stop_system_mic();
+        if let Some((join, options, viewing)) = rejoin {
+            crate::diagnostics::record("calls: recovery: attempting one automatic meeting rejoin");
+            self.connect_meeting(join, Some(&options), cx);
+            if let Some(call) = self.call.as_mut() {
+                call.meeting_rejoin = MeetingRejoin::Attempted;
+                call.viewing = viewing;
+                return;
+            }
+        }
         match (next_move, end_screen) {
             (Some(next_move), _) => self.join_moved_call(next_move, cx),
             (None, Some(end_screen)) => self.call_end = Some(end_screen),
@@ -1043,6 +1080,9 @@ impl AppState {
 
     pub fn leave_call(&mut self, _cx: &mut Context<Self>) {
         self.meeting_switch = None;
+        if let Some(call) = &mut self.call {
+            call.meeting_rejoin = MeetingRejoin::Disabled;
+        }
         self.send_call_command(CallCommand::Hangup);
     }
 
@@ -1070,6 +1110,9 @@ impl AppState {
             .is_some_and(|call| call.model.can_end_meeting);
         if allowed {
             self.meeting_switch = None;
+            if let Some(call) = &mut self.call {
+                call.meeting_rejoin = MeetingRejoin::Disabled;
+            }
             self.send_call_command(CallCommand::EndMeeting);
         }
     }
@@ -1846,6 +1889,32 @@ impl AppState {
     pub fn on_thread_changed(&mut self, conversation_id: &str, cx: &mut Context<Self>) {
         self.refresh_live_meeting(conversation_id, cx);
     }
+}
+
+/// Use the exact original meeting (including its channel post), never a fresh
+/// lookup by chat. Do not start capture or overwrite the saved prejoin choices.
+fn meeting_retry(call: &ActiveCall) -> Option<(MeetingJoin, JoinOptions, bool)> {
+    let join = MeetingJoin {
+        target: call.meeting_target.clone()?,
+        title: call.model.title.clone(),
+        conversation_id: call.conversation_id.clone(),
+        organizer: call.model.can_end_meeting,
+        demo: DemoMeeting {
+            guests: DEMO_SMALL_MEETING,
+            lobby: false,
+            organizer: false,
+        },
+    };
+    let options = JoinOptions {
+        camera_on: false,
+        mic_on: false,
+        audio: if call.model.audio_off {
+            AudioChoice::NoAudio
+        } else {
+            AudioChoice::Computer
+        },
+    };
+    Some((join, options, call.viewing))
 }
 
 #[cfg(test)]
@@ -3533,6 +3602,131 @@ mod tests {
                 let notice = state.notice.as_ref().expect("notice");
                 assert_eq!(notice.text, "Call ended 00:42");
             })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn a_timed_out_meeting_rejoins_once_with_the_same_target_and_no_capture(
+        cx: &mut TestAppContext,
+    ) {
+        let (app, _old) = app_with_commands(cx, live_meeting(false), Some("channel"));
+        let (handle, mut retry) = call_channel();
+        app.update(cx, |state, cx| {
+            state.mode.demo = true;
+            state.next_demo_call = Some(handle);
+            let call = state.call.as_mut().unwrap();
+            let mut target = main_target();
+            target.message_id = Some("root".into());
+            call.meeting_target = Some(target.clone());
+            call.model.muted = false;
+            call.model.camera_on = true;
+            let reconnect = || {
+                CallUpdate::State(CallState::Reconnecting {
+                    since: Instant::now(),
+                })
+            };
+            let dropped = || {
+                CallUpdate::State(CallState::Ended {
+                    reason: EndReason::Dropped,
+                })
+            };
+            state.apply_call_update(7, reconnect(), cx);
+            state.apply_call_update(7, dropped(), cx);
+            let recovered = state.call.as_ref().expect("automatic rejoin");
+            assert_eq!(recovered.meeting_target, Some(target));
+            assert_eq!(recovered.conversation_id.as_deref(), Some("channel"));
+            assert!(recovered.model.muted && !recovered.model.camera_on);
+            while let Some(command) = retry.try_recv_command() {
+                assert!(!matches!(
+                    command,
+                    CallCommand::Mute(calling::MuteCommand::Unmute) | CallCommand::SetCamera(true)
+                ));
+            }
+            let id = recovered.id;
+            state.apply_call_update(
+                id,
+                CallUpdate::State(CallState::Connected {
+                    since: Instant::now(),
+                }),
+                cx,
+            );
+            state.apply_call_update(id, reconnect(), cx);
+            state.apply_call_update(id, dropped(), cx);
+            assert!(state.call.is_none());
+            assert_eq!(state.call_end.as_ref().unwrap().retry_label(), "Rejoin");
+        });
+    }
+
+    #[gpui_kit::test]
+    fn failed_automatic_rejoin_keeps_no_audio_and_offers_manual_retry(cx: &mut TestAppContext) {
+        let (app, _old) = app_with_commands(cx, live_meeting(false), None);
+        let (handle, mut retry) = call_channel();
+        app.update(cx, |state, cx| {
+            state.mode.demo = true;
+            state.next_demo_call = Some(handle);
+            let call = state.call.as_mut().unwrap();
+            call.meeting_target = Some(main_target());
+            call.model.audio_off = true;
+            state.apply_call_update(
+                7,
+                CallUpdate::State(CallState::Reconnecting {
+                    since: Instant::now(),
+                }),
+                cx,
+            );
+            state.apply_call_update(
+                7,
+                CallUpdate::State(CallState::Ended {
+                    reason: EndReason::Dropped,
+                }),
+                cx,
+            );
+            let recovered = state.call.as_ref().unwrap();
+            assert!(recovered.model.audio_off);
+            assert!(
+                std::iter::from_fn(|| retry.try_recv_command())
+                    .any(|c| c == CallCommand::DisableAudio)
+            );
+            let id = recovered.id;
+            state.apply_call_update(
+                id,
+                CallUpdate::State(CallState::Ended {
+                    reason: EndReason::Failed("offline".into()),
+                }),
+                cx,
+            );
+            assert!(state.call.is_none());
+            let screen = state.call_end.as_ref().expect("manual retry");
+            assert_eq!(screen.meeting_target, Some(main_target()));
+            assert!(screen.can_retry());
+        });
+    }
+
+    #[gpui_kit::test]
+    fn leave_during_recovery_wins_a_race_with_the_timeout(cx: &mut TestAppContext) {
+        let (app, _old) = app_with_commands(cx, live_meeting(false), None);
+        let (handle, _retry) = call_channel();
+        app.update(cx, |state, cx| {
+            state.mode.demo = true;
+            state.next_demo_call = Some(handle);
+            state.call.as_mut().unwrap().meeting_target = Some(main_target());
+            state.apply_call_update(
+                7,
+                CallUpdate::State(CallState::Reconnecting {
+                    since: Instant::now(),
+                }),
+                cx,
+            );
+            state.leave_call(cx);
+            state.apply_call_update(
+                7,
+                CallUpdate::State(CallState::Ended {
+                    reason: EndReason::Dropped,
+                }),
+                cx,
+            );
+            assert!(state.call.is_none());
+            assert!(state.next_demo_call.is_some());
         });
     }
 
