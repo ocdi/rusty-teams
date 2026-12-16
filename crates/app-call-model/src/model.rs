@@ -249,6 +249,7 @@ pub struct Focus {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CaptionLine {
     pub id: String,
+    row: usize,
     pub speaker: String,
     pub text: String,
     pub at: Instant,
@@ -604,21 +605,27 @@ impl CallModel {
         let offset = self
             .connected_since
             .map_or(Duration::ZERO, |since| at.saturating_duration_since(since));
-        self.transcript.note(TranscriptEntry {
-            id: entry.id.clone(),
-            speaker: speaker.clone(),
-            text: entry.text.clone(),
-            offset,
-        });
-        let line = CaptionLine {
+        let Some((row, saved)) = self.transcript.note(TranscriptEntry {
             id: entry.id,
             speaker,
             text: entry.text,
-            at,
+            offset,
+            user_id: entry.user_id,
+            is_final: entry.is_final,
+            updated: at,
+        }) else {
+            return;
         };
-        match self.caption_lines.last_mut() {
-            Some(last) if last.id == line.id => *last = line,
-            _ => self.caption_lines.push(line),
+        let line = CaptionLine {
+            id: saved.id.clone(),
+            row,
+            speaker: saved.speaker.clone(),
+            text: saved.text.clone(),
+            at: saved.updated,
+        };
+        match self.caption_lines.iter_mut().find(|line| line.row == row) {
+            Some(existing) => *existing = line,
+            None => self.caption_lines.push(line),
         }
         let surplus = self.caption_lines.len().saturating_sub(CAPTION_LINES);
         self.caption_lines.drain(..surplus);
@@ -2419,6 +2426,47 @@ mod tests {
             text: text.into(),
             is_final,
         }
+    }
+
+    #[test]
+    fn growing_captions_with_new_ids_update_both_views_even_with_another_speaker() {
+        let mut model = meeting_with_me();
+        let start = Instant::now();
+        model.apply(CallUpdate::State(CallState::Connected { since: start }));
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let at = |seconds| start + Duration::from_secs(seconds);
+        model.note_caption(caption("a", "Ana", "We should", false), at(1));
+        let mut other = caption("b", "Ana", "We should wait", true);
+        other.user_id = "other".into();
+        model.note_caption(other, at(2));
+        model.note_caption(caption("c", "Ana", "We should go", false), at(3));
+        model.note_caption(caption("d", "Ana", "We should go now.", true), at(4));
+        model.note_caption(caption("d", "Ana", "We should go", false), at(5));
+
+        let lines = model.visible_captions(at(5));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "We should go now.");
+        assert_eq!(lines[1].text, "We should wait");
+        let rows = model.transcript.filtered("");
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].offset, Duration::from_secs(1));
+        assert_eq!(rows[0].text, lines[0].text);
+        assert_eq!(rows[1].text, lines[1].text);
+    }
+
+    #[test]
+    fn captions_keep_separate_sentences_when_only_the_speaker_id_is_available() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let now = Instant::now();
+        model.note_caption(caption("u", "Ana", "Yes", false), now);
+        model.note_caption(caption("u", "Ana", "Yes indeed", true), now);
+        model.note_caption(caption("u", "Ana", "Yes indeed again", true), now);
+        assert_eq!(model.caption_lines.len(), 2);
+        assert_eq!(model.transcript.filtered("").len(), 2);
+        model.note_caption(caption("u", "Ana", "One", false), now);
+        model.note_caption(caption("u", "Ana", "One more", true), now + CAPTION_SHOWN);
+        assert_eq!(model.transcript.filtered("").len(), 4);
     }
 
     #[test]

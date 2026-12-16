@@ -53,14 +53,22 @@ fn entry_from(item: &Value) -> Option<CaptionEntry> {
         return None;
     }
     let user_id = item["userId"].as_str().unwrap_or_default().to_owned();
-    let id = item["utteranceId"]
-        .as_str()
-        .or_else(|| item["id"].as_str())
-        .map_or_else(|| user_id.clone(), str::to_owned);
+    let id = [&item["utteranceId"], &item["id"]]
+        .into_iter()
+        .find_map(|value| match value {
+            Value::String(id) if !id.trim().is_empty() => Some(id.clone()),
+            Value::Number(id) => Some(id.to_string()),
+            _ => None,
+        })
+        .unwrap_or_else(|| user_id.clone());
     Some(CaptionEntry {
         id,
         user_id,
-        display_name: item["displayName"].as_str().unwrap_or_default().to_owned(),
+        display_name: item["displayName"]
+            .as_str()
+            .or_else(|| item["userDisplayName"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
         text: text.to_owned(),
         is_final: item["isFinal"].as_bool().unwrap_or(false),
     })
@@ -305,6 +313,21 @@ mod tests {
         assert_eq!(entries[1].id, "u3");
         assert!(entries[1].is_final);
         assert_eq!(entries[1].display_name, "");
+    }
+
+    #[test]
+    fn caption_updates_prefer_a_numeric_utterance_over_changing_result_ids() {
+        let entries = parse_caption_message(
+            br#"{"textTracks":[
+            {"id":"a","utteranceId":42,"userDisplayName":"Ana","text":"Hello"},
+            {"id":"b","utteranceId":42,"text":"Hello there"},
+            {"id":43,"utteranceId":"","text":"Next"}
+        ]}"#,
+        );
+        assert_eq!(entries[0].display_name, "Ana");
+        assert_eq!(entries[0].id, "42");
+        assert_eq!(entries[1].id, entries[0].id);
+        assert_eq!(entries[2].id, "43");
     }
 
     #[test]
