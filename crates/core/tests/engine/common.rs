@@ -123,6 +123,7 @@ pub(crate) struct Fake {
     pub(crate) chatsvc_posts: Mutex<Vec<(String, String, String, serde_json::Value)>>,
     pub(crate) folder_requests: Mutex<usize>,
     pub(crate) directory_users: Mutex<Vec<User>>,
+    pub(crate) channel_roster: Mutex<Option<Vec<Member>>>,
     pub(crate) horizons: Mutex<Vec<chatsvc::MemberHorizon>>,
     pub(crate) horizon_calls: Mutex<usize>,
     pub(crate) thread_activities: Mutex<Vec<chatsvc::ThreadActivity>>,
@@ -1262,6 +1263,15 @@ impl Remote for Handle {
     async fn set_status_note(&self, note: Option<&chatsvc::StatusNote>) -> Result<()> {
         self.note_puts.lock().unwrap().push(note.cloned());
         Ok(())
+    }
+
+    async fn channel_members(&self, team_id: &str, channel_id: &str) -> Result<Vec<Member>> {
+        self.record(format!("roster {team_id} {channel_id}"));
+        self.channel_roster
+            .lock()
+            .unwrap()
+            .clone()
+            .ok_or(Error::Unsupported("channel members"))
     }
 
     async fn team_tags(&self, team_id: &str) -> Result<Vec<graph::Tag>> {

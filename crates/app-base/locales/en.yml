@@ -1722,7 +1722,10 @@ composer:
     style_heading_3: "Heading 3"
   mention:
     channel: "Channel"
+    suggestions: "Suggestions"
     tag: "Tag"
+    tag_one: "1 person"
+    tag_many: "%{count} people"
     team: "Team"
   plus:
     schedule_meeting: "Schedule meeting"

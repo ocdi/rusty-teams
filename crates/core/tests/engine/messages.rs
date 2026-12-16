@@ -732,6 +732,62 @@ async fn directory_accounts_without_an_email_address_are_not_offered() {
     );
 }
 #[tokio::test]
+async fn channel_mentions_find_tags_and_quiet_members_without_searching_the_directory() {
+    let fake = Arc::new(Fake::default());
+    let engine = channel_engine(&fake).await;
+    engine.fetch_newer(CHANNEL).await.unwrap();
+    *fake.channel_roster.lock().unwrap() = Some(vec![
+        serde_json::from_value(json!({"userId":"quiet","displayName":"Design Studio"})).unwrap(),
+        serde_json::from_value(json!({"userId":ME,"displayName":"Design Lead"})).unwrap(),
+    ]);
+    *fake.directory_users.lock().unwrap() = vec![
+        serde_json::from_value(
+            json!({"id":"outside","displayName":"Design External","mail":"outside@example.test"}),
+        )
+        .unwrap(),
+    ];
+    let (prefix, full) = tokio::join!(
+        engine.mention_candidates(CHANNEL, "@des", 1),
+        engine.mention_candidates(CHANNEL, "@designers", 10),
+    );
+    let tag = MentionInput::tag("tag-design", "Designers");
+    assert_eq!(prefix.unwrap()[0].to_mention(), tag);
+    assert_eq!(full.unwrap()[0].to_mention(), tag);
+    let results = engine
+        .mention_candidates(CHANNEL, "design", 10)
+        .await
+        .unwrap();
+    assert_eq!(results.len(), 2);
+    assert_eq!(
+        results[1].to_mention(),
+        MentionInput::user("quiet", "Design Studio")
+    );
+    assert!(
+        engine
+            .mention_candidates(CHANNEL, "ada", 10)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let calls = fake.calls();
+    assert!(!calls.iter().any(|call| call.starts_with("search ")));
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.starts_with("roster "))
+            .count(),
+        1
+    );
+    assert_eq!(
+        calls
+            .iter()
+            .filter(|call| call.starts_with("tags "))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test]
 async fn channel_candidates_offer_recent_senders_the_channel_and_its_team() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;
@@ -763,6 +819,7 @@ async fn channel_candidates_offer_recent_senders_the_channel_and_its_team() {
     assert_eq!(tag_loads, 1);
     let squad = engine.mention_candidates(CHANNEL, "squ", 10).await.unwrap();
     assert_eq!(squad[0].to_mention(), MentionInput::team("team-1", "Squad"));
+    assert!(!fake.calls().iter().any(|call| call.starts_with("search ")));
 }
 #[tokio::test]
 async fn schedule_message_resolves_the_inner_thread_id() {

@@ -1714,7 +1714,10 @@ composer:
     style_heading_3: "Titre 3"
   mention:
     channel: "Canal"
+    suggestions: "Suggestions"
     tag: "Balise"
+    tag_one: "1 personne"
+    tag_many: "%{count} personnes"
     team: "Équipe"
   plus:
     schedule_meeting: "Planifier une réunion"

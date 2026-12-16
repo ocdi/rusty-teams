@@ -1722,7 +1722,10 @@ composer:
     style_heading_3: "Überschrift 3"
   mention:
     channel: "Kanal"
+    suggestions: "Vorschläge"
     tag: "Tag"
+    tag_one: "1 Person"
+    tag_many: "%{count} Personen"
     team: "Team"
   plus:
     schedule_meeting: "Besprechung planen"

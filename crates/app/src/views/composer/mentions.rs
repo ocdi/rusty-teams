@@ -14,13 +14,15 @@ use super::POPUP_WIDTH;
 use super::super::avatar::{person_avatar, square_avatar};
 use super::super::widgets::symbol;
 use crate::data::Directory;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::title_bar::TITLE_BAR_HEIGHT;
 use gpui_kit::component::{h_flex, input::InlineToken, v_flex};
 use std::ops::Range;
 use teams_core::MentionCandidate;
+
+const SUGGESTIONS_HEIGHT: f32 = 28.;
 
 pub fn active_mention(
     text: &str,
@@ -51,7 +53,7 @@ pub fn active_mention(
     (!rejected).then(|| (at..cursor, query.to_owned()))
 }
 
-fn candidate_subtitle(candidate: &MentionCandidate) -> String {
+pub(super) fn candidate_subtitle(candidate: &MentionCandidate) -> String {
     match candidate {
         MentionCandidate::Person(person) => person
             .job_title
@@ -61,7 +63,14 @@ fn candidate_subtitle(candidate: &MentionCandidate) -> String {
             .unwrap_or_default(),
         MentionCandidate::Channel { .. } => tr("composer.mention.channel"),
         MentionCandidate::Team { .. } => tr("composer.mention.team"),
-        MentionCandidate::Tag { .. } => tr("composer.mention.tag"),
+        MentionCandidate::Tag { member_count, .. } => match member_count {
+            Some(1) => tr("composer.mention.tag_one"),
+            Some(count) => tr_with(
+                "composer.mention.tag_many",
+                &[("count", &count.to_string())],
+            ),
+            None => tr("composer.mention.tag"),
+        },
         MentionCandidate::Everyone { .. } => String::new(),
     }
 }
@@ -72,22 +81,26 @@ fn candidate_avatar(candidate: &MentionCandidate, directory: &Directory) -> AnyE
         MentionCandidate::Person(person) => {
             person_avatar(directory, Some(&person.user_id), name, 28.)
         }
-        MentionCandidate::Everyone { .. } => symbol_avatar("group", 28., 14.),
-        MentionCandidate::Tag { .. } => symbol_avatar("tag", 28., 7.),
+        MentionCandidate::Everyone { .. } => {
+            symbol_avatar("group", theme::surface_raised(), theme::text())
+        }
+        MentionCandidate::Tag { .. } => {
+            symbol_avatar("sell", theme::accent_soft(), theme::accent_text())
+        }
         other => square_avatar(name, candidate_key(other), 28., 7.).into_any_element(),
     }
 }
 
-fn symbol_avatar(symbol_name: &str, size: f32, radius: f32) -> AnyElement {
+fn symbol_avatar(symbol_name: &str, background: Hsla, foreground: Hsla) -> AnyElement {
     div()
-        .size(px(size))
+        .size(px(28.))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(radius))
-        .bg(theme::surface_raised())
-        .child(symbol(symbol_name, 16., theme::text()))
+        .rounded_full()
+        .bg(background)
+        .child(symbol(symbol_name, 16., foreground))
         .into_any_element()
 }
 
@@ -117,11 +130,20 @@ impl Composer {
         if unchanged {
             return;
         }
-        let previous = self.popup.take();
+        // Keep matching suggestions selectable while typing, but never accept a
+        // stale person from a shorter query while the next lookup is pending.
+        let mut candidates = self
+            .popup
+            .take()
+            .filter(|popup| popup.range.start == range.start && query.starts_with(&popup.query))
+            .map(|popup| popup.candidates)
+            .unwrap_or_default();
+        let needle = query.to_lowercase();
+        candidates.retain(|candidate| candidate.display_name().to_lowercase().contains(&needle));
         self.popup = Some(MentionPopup {
             range,
             query: query.clone(),
-            candidates: previous.map(|popup| popup.candidates).unwrap_or_default(),
+            candidates,
             highlighted: 0,
         });
         self.request_candidates(query, cx);
@@ -216,7 +238,9 @@ impl Composer {
         if anchor.is_none() {
             window.request_animation_frame();
         }
-        let popup_height = popup.candidates.len() as f32 * POPUP_ROW_HEIGHT + 2. * POPUP_PADDING;
+        let popup_height = popup.candidates.len() as f32 * POPUP_ROW_HEIGHT
+            + 2. * POPUP_PADDING
+            + SUGGESTIONS_HEIGHT;
         let directory = &self.app.read(cx).directory;
         let rows = popup
             .candidates
@@ -249,6 +273,10 @@ impl Composer {
                                 div()
                                     .truncate()
                                     .text_size(px(13.5))
+                                    .when(
+                                        matches!(candidate, MentionCandidate::Tag { .. }),
+                                        |name| name.font_weight(FontWeight::SEMIBOLD),
+                                    )
                                     .text_color(theme::text())
                                     .child(name),
                             )
@@ -277,6 +305,14 @@ impl Composer {
             .rounded(px(10.))
             .flyout_surface()
             .occlude()
+            .child(
+                h_flex()
+                    .h(px(SUGGESTIONS_HEIGHT))
+                    .px(px(12.))
+                    .text_size(px(13.))
+                    .text_color(theme::text_muted())
+                    .child(tr("composer.mention.suggestions")),
+            )
             .children(rows);
         let Some(anchor) = anchor else {
             return Some(
