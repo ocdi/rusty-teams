@@ -40,13 +40,6 @@ const OWN_ECHO_WINDOW: Duration = Duration::from_secs(2);
 pub const CAPTION_SHOWN: Duration = Duration::from_secs(4);
 const CAPTION_LINES: usize = 2;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum MeetingRejoin {
-    Available,
-    Attempted,
-    Disabled,
-}
-
 pub struct ActiveCall {
     pub id: u64,
     pub model: CallModel,
@@ -69,7 +62,6 @@ pub struct ActiveCall {
     pub people_scroll: gpui_kit::ScrollHandle,
     pub options_dialog: Option<OptionsDialog>,
     pub meeting_target: Option<MeetingTarget>,
-    pub meeting_rejoin: MeetingRejoin,
     pub pending_move: Option<PendingMove>,
     pub consult: Option<ConsultCall>,
     pub push_to_talk: PushToTalk,
@@ -161,7 +153,6 @@ impl ActiveCall {
             people_scroll: gpui_kit::ScrollHandle::new(),
             options_dialog: None,
             meeting_target: None,
-            meeting_rejoin: MeetingRejoin::Available,
             pending_move: None,
             consult: None,
             push_to_talk: PushToTalk::default(),
