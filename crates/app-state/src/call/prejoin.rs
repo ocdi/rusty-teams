@@ -133,6 +133,7 @@ pub struct MeetingJoin {
 pub struct PendingJoin {
     pub id: u64,
     pub join: MeetingJoin,
+    pub separate_window: bool,
     attendance: watch::Receiver<Arc<Attendance>>,
 }
 
@@ -152,7 +153,7 @@ impl AppState {
             );
             return;
         }
-        if self.call.is_some() {
+        if self.call.is_some() && !self.can_join_target(&join.target) {
             self.show_call(true, cx);
             return;
         }
@@ -185,6 +186,7 @@ impl AppState {
         self.prejoin = Some(PendingJoin {
             id: self.prejoin_count,
             join,
+            separate_window: self.call.is_some(),
             attendance,
         });
         self.new_chat = false;
@@ -232,9 +234,22 @@ impl AppState {
         cx: &mut Context<Self>,
     ) {
         if self.call.is_some() {
-            self.show_call(true, cx);
+            if self.can_join_target(&join.target) {
+                self.hold_for_meeting(join, options.cloned(), cx);
+            } else {
+                self.show_call(true, cx);
+            }
             return;
         }
+        self.connect_meeting(join, options, cx);
+    }
+
+    pub(super) fn connect_meeting(
+        &mut self,
+        join: MeetingJoin,
+        options: Option<&JoinOptions>,
+        cx: &mut Context<Self>,
+    ) {
         let demo = DemoCall::Meeting {
             guests: demo_guests(join.demo.guests),
             lobby: join.demo.lobby,
@@ -253,6 +268,9 @@ impl AppState {
         let mute_demo = self.mode.demo && model.muted && !model.audio_off;
         if let Some(tone) = join_tone(model.kind) {
             cx.emit(AppEvent::CallTone(tone));
+        }
+        if self.call.is_some() {
+            self.park_meeting();
         }
         self.begin_call(handle, model, join.conversation_id, cx);
         if let Some(call) = self.call.as_mut() {
