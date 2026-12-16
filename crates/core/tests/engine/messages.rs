@@ -732,6 +732,47 @@ async fn directory_accounts_without_an_email_address_are_not_offered() {
     );
 }
 #[tokio::test]
+async fn channel_mentions_use_team_cards_and_the_exact_thread_when_graph_needs_login() {
+    use base64::{Engine as _, engine::general_purpose::STANDARD};
+
+    let mut fake = Fake::default();
+    fake.missing_mention_scopes = true;
+    let fake = Arc::new(fake);
+    let engine = channel_engine(&fake).await;
+    let mut private = engine.store().channel(CHANNEL).unwrap().unwrap();
+    private.id = "private".into();
+    private.name = "Studio".into();
+    private.membership_type = Some("private".into());
+    engine.store().upsert_channels(&[private]).unwrap();
+
+    let tags = engine
+        .mention_candidates("private", "@artists", 8)
+        .await
+        .unwrap();
+    let MentionCandidate::Tag {
+        tag_id,
+        member_count: Some(3),
+        ..
+    } = &tags[0]
+    else {
+        panic!("expected a tag");
+    };
+    assert_eq!(STANDARD.decode(tag_id).unwrap(), b"tenant-1##team-1##short");
+    let people = engine
+        .mention_candidates("private", "ada", 8)
+        .await
+        .unwrap();
+    assert_eq!(
+        people[0].to_mention(),
+        MentionInput::user("user-ada", "Ada Example")
+    );
+    let calls = fake.calls();
+    assert!(calls.contains(&format!("cards {CHANNEL}")));
+    assert!(calls.contains(&"thread members private".to_owned()));
+    assert!(!calls.iter().any(|call| call.starts_with("search ")));
+}
+
+#[tokio::test]
 async fn channel_mentions_find_tags_and_quiet_members_without_searching_the_directory() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;

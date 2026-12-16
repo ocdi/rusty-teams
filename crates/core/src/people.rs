@@ -2,10 +2,11 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use graph::{Tag, User};
 
 use crate::engine::{Conversation, META_USER_ID, SyncEngine};
-use crate::error::Result;
+use crate::error::{Error, Result};
 use crate::remote::Remote;
 
 const DIRECTORY_CACHE_TTL: Duration = Duration::from_secs(300);
@@ -16,6 +17,22 @@ const MENTION_CACHE_TTL: Duration = Duration::from_secs(300);
 const MENTION_RETRY: Duration = Duration::from_secs(15);
 const GROUP_CHAT_KIND: &str = "group";
 pub const EVERYONE_MENTION_TEXT: &str = "Everyone";
+
+// A Teams session can read channels without the separate Graph scopes for
+// tags or membership. Keep the usual retry backoff for network errors and 429s.
+fn missing_graph_scope(error: &Error) -> bool {
+    matches!(
+        error,
+        Error::Graph(graph::Error::Session(
+            session::Error::LoginRequired(_)
+                | session::Error::NoFreshToken { .. }
+                | session::Error::Api {
+                    status: 401 | 403,
+                    ..
+                }
+        ))
+    )
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PersonSource {
@@ -182,12 +199,37 @@ impl<R: Remote> SyncEngine<R> {
         Ok(lookup(
             &self.mention_cache.teams,
             team_id,
-            self.remote.team_tags(team_id),
+            self.load_team_tags(team_id),
         )
         .await?
         .as_deref()
         .cloned()
         .unwrap_or_default())
+    }
+
+    async fn load_team_tags(&self, team_id: &str) -> Result<Vec<Tag>> {
+        match self.remote.team_tags(team_id).await {
+            Err(error) if missing_graph_scope(&error) => {
+                let Some(thread) = self.store.team_thread_id(team_id)? else {
+                    return Err(error);
+                };
+                let cards = self.remote.team_tag_cards(&thread).await?;
+                if cards.is_empty() {
+                    return Ok(Vec::new());
+                }
+                let tenant = self.my_tenant_id().await?;
+                // Channel posts and replies use Graph's composite teamworkTag id.
+                Ok(cards
+                    .into_iter()
+                    .map(|card| Tag {
+                        id: STANDARD.encode(format!("{tenant}##{team_id}##{}", card.tag_id)),
+                        display_name: card.tag_name,
+                        member_count: card.member_count,
+                    })
+                    .collect())
+            }
+            result => result,
+        }
     }
 
     /// Channel mentions are scoped to that channel's roster and team tags. Only chats
@@ -248,8 +290,19 @@ impl<R: Remote> SyncEngine<R> {
         let (tags, roster) = tokio::join!(
             self.team_tags(team),
             lookup(&self.mention_cache.channels, channel, async {
-                let members = self.remote.channel_members(team, channel).await?;
-                Ok(members.into_iter().filter_map(channel_person).collect())
+                let members = match self.remote.channel_members(team, channel).await {
+                    Err(error) if missing_graph_scope(&error) => {
+                        // Use this exact thread, including in private and shared channels.
+                        self.remote.chat_members(channel).await?
+                    }
+                    result => result?,
+                };
+                let had_members = !members.is_empty();
+                let people: Vec<_> = members.into_iter().filter_map(channel_person).collect();
+                if had_members && people.is_empty() {
+                    return Err(Error::Unsupported("channel roster without names"));
+                }
+                Ok(people)
             })
         );
         let recent: Vec<_> = self

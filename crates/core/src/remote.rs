@@ -206,6 +206,10 @@ pub trait Remote {
         Err(Error::Unsupported("team tags"))
     }
 
+    async fn team_tag_cards(&self, _thread: &str) -> Result<Vec<chatsvc::pins::TagCard>> {
+        Err(Error::Unsupported("team tag cards"))
+    }
+
     async fn channel_description(&self, _team_id: &str, _channel_id: &str) -> Result<String> {
         Err(Error::Unsupported("channel description"))
     }
@@ -1155,6 +1159,10 @@ impl Remote for Graph {
 
     async fn team_tags(&self, team_id: &str) -> Result<Vec<Tag>> {
         Ok(Graph::team_tags(self, team_id).await?)
+    }
+
+    async fn team_tag_cards(&self, thread: &str) -> Result<Vec<chatsvc::pins::TagCard>> {
+        Ok(Pins::new(self.session()).tag_cards(thread).await?)
     }
 
     async fn channel_description(&self, team_id: &str, channel_id: &str) -> Result<String> {

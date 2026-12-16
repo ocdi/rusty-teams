@@ -124,6 +124,7 @@ pub(crate) struct Fake {
     pub(crate) folder_requests: Mutex<usize>,
     pub(crate) directory_users: Mutex<Vec<User>>,
     pub(crate) channel_roster: Mutex<Option<Vec<Member>>>,
+    pub(crate) missing_mention_scopes: bool,
     pub(crate) horizons: Mutex<Vec<chatsvc::MemberHorizon>>,
     pub(crate) horizon_calls: Mutex<usize>,
     pub(crate) thread_activities: Mutex<Vec<chatsvc::ThreadActivity>>,
@@ -280,7 +281,10 @@ impl Remote for Handle {
         })
     }
 
-    async fn chat_members(&self, _chat_id: &str) -> Result<Vec<Member>> {
+    async fn chat_members(&self, chat_id: &str) -> Result<Vec<Member>> {
+        if self.missing_mention_scopes {
+            self.record(format!("thread members {chat_id}"));
+        }
         let ada = if *self.omit_member_email.lock().unwrap() {
             json!({"userId": "user-ada", "tenantId": "tenant-1", "displayName": "Ada Example"})
         } else {
@@ -1267,6 +1271,9 @@ impl Remote for Handle {
 
     async fn channel_members(&self, team_id: &str, channel_id: &str) -> Result<Vec<Member>> {
         self.record(format!("roster {team_id} {channel_id}"));
+        if self.missing_mention_scopes {
+            return Err(graph::Error::Session(session::Error::LoginRequired(String::new())).into());
+        }
         self.channel_roster
             .lock()
             .unwrap()
@@ -1274,8 +1281,20 @@ impl Remote for Handle {
             .ok_or(Error::Unsupported("channel members"))
     }
 
+    async fn team_tag_cards(&self, thread: &str) -> Result<Vec<chatsvc::pins::TagCard>> {
+        self.record(format!("cards {thread}"));
+        Ok(vec![chatsvc::pins::TagCard {
+            tag_id: "short".into(),
+            tag_name: "Artists".into(),
+            member_count: Some(3),
+        }])
+    }
+
     async fn team_tags(&self, team_id: &str) -> Result<Vec<graph::Tag>> {
         self.record(format!("tags {team_id}"));
+        if self.missing_mention_scopes {
+            return Err(graph::Error::Session(session::Error::LoginRequired(String::new())).into());
+        }
         Ok(vec![
             serde_json::from_value(
                 json!({"id": "tag-design", "displayName": "Designers", "memberCount": 4}),
