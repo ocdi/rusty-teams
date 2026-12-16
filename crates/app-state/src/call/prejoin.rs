@@ -5,6 +5,7 @@ use calling::{CallCommand, CallSpec, MeetingTarget, MuteCommand};
 use gpui_kit::Context;
 use tokio::sync::watch;
 
+use super::BackgroundPick;
 use super::demo::{DemoCall, demo_guests};
 use super::end_screen::join_tone;
 use super::model::CallModel;
@@ -134,7 +135,14 @@ pub struct PendingJoin {
     pub id: u64,
     pub join: MeetingJoin,
     pub separate_window: bool,
+    pub background: BackgroundPick,
+    pub quality: calling::VideoQuality,
     attendance: watch::Receiver<Arc<Attendance>>,
+}
+
+pub(super) struct ConfirmedJoin {
+    join: MeetingJoin,
+    video: Option<(BackgroundPick, calling::VideoQuality)>,
 }
 
 impl PendingJoin {
@@ -188,6 +196,8 @@ impl AppState {
             join,
             separate_window: self.call.is_some(),
             attendance,
+            background: self.call_background.clone(),
+            quality: self.call_video_quality,
         });
         self.new_chat = false;
         cx.notify();
@@ -206,13 +216,27 @@ impl AppState {
         // The roster can arrive between the last preview frame and Join now.
         mic.observe_attendance(pending.attendance().count);
         drop(pending.attendance);
+        let pending = ConfirmedJoin {
+            join: pending.join,
+            video: pending
+                .separate_window
+                .then_some((pending.background, pending.quality)),
+        };
         if let PrejoinMic::Manual(on) = mic {
             options.mic_on = on;
         }
         let _ = self.store.set_meta(OPTIONS_META_KEY, &options.to_meta());
         self.join_options = options.clone();
         options.mic_on = mic.is_on(options.mic_on);
-        self.start_meeting(pending.join, Some(&options), cx);
+        if self.call.is_some() {
+            if self.can_join_target(&pending.join.target) {
+                self.hold_for_meeting(pending, options, cx);
+            } else {
+                self.show_call(true, cx);
+            }
+        } else {
+            self.connect_pending(pending, &options, cx);
+        }
     }
 
     pub fn cancel_prejoin(&mut self, pending_id: u64, cx: &mut Context<Self>) -> bool {
@@ -227,27 +251,20 @@ impl AppState {
         true
     }
 
-    pub(super) fn start_meeting(
+    pub(super) fn connect_pending(
         &mut self,
-        join: MeetingJoin,
-        options: Option<&JoinOptions>,
+        pending: ConfirmedJoin,
+        options: &JoinOptions,
         cx: &mut Context<Self>,
     ) {
-        if self.call.is_some() {
-            if self.can_join_target(&join.target) {
-                self.hold_for_meeting(join, options.cloned(), cx);
-            } else {
-                self.show_call(true, cx);
-            }
-            return;
-        }
-        self.connect_meeting(join, options, cx);
+        self.connect_meeting(pending.join, options, pending.video, cx);
     }
 
     pub(super) fn connect_meeting(
         &mut self,
         join: MeetingJoin,
-        options: Option<&JoinOptions>,
+        options: &JoinOptions,
+        video: Option<(BackgroundPick, calling::VideoQuality)>,
         cx: &mut Context<Self>,
     ) {
         let demo = DemoCall::Meeting {
@@ -255,15 +272,15 @@ impl AppState {
             lobby: join.demo.lobby,
             organizer: join.demo.organizer,
         };
-        let with_video = options.is_some_and(|options| options.camera_on);
+        let with_video = options.camera_on;
         let Some(handle) =
             self.place_call(CallSpec::Meeting(join.target.clone()), demo, with_video, cx)
         else {
             return;
         };
         let mut model = CallModel::meeting(&join.title, join.organizer);
-        model.audio_off = options.is_some_and(|options| options.audio == AudioChoice::NoAudio);
-        model.muted = model.audio_off || options.is_some_and(|options| !options.mic_on);
+        model.audio_off = options.audio == AudioChoice::NoAudio;
+        model.muted = model.audio_off || !options.mic_on;
         // Live meetings start muted; the demo audio loop starts unmuted.
         let mute_demo = self.mode.demo && model.muted && !model.audio_off;
         if let Some(tone) = join_tone(model.kind) {
@@ -272,6 +289,11 @@ impl AppState {
         if self.call.is_some() {
             self.park_meeting();
         }
+        if let Some((background, quality)) = video {
+            self.save_call_background(background);
+            self.call_video_quality = quality;
+            super::actions::save_video_quality(&self.store, quality);
+        }
         self.begin_call(handle, model, join.conversation_id, cx);
         if let Some(call) = self.call.as_mut() {
             call.meeting_target = Some(join.target);
@@ -279,10 +301,7 @@ impl AppState {
         if mute_demo {
             self.send_call_command(CallCommand::Mute(MuteCommand::Mute));
         }
-        for command in options
-            .map(JoinOptions::commands_after_join)
-            .unwrap_or_default()
-        {
+        for command in options.commands_after_join() {
             self.send_call_command(command);
         }
     }
