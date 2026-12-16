@@ -52,6 +52,7 @@ struct Placed {
     handle: AnyWindowHandle,
     native: Option<NativeHandle>,
     rect: Option<ScreenRect>,
+    #[cfg(windows)]
     retry: Option<ScreenRect>,
     anchor: Option<NativeHandle>,
     visible: bool,
@@ -928,6 +929,7 @@ impl CallWindows {
                     handle,
                     native,
                     rect: None,
+                    #[cfg(windows)]
                     retry: None,
                     anchor: None,
                     visible: true,

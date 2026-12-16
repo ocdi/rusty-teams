@@ -351,8 +351,15 @@ pub(super) async fn record_track(
     tone_hz: f32,
 ) {
     let mut stream = NativeAudioStream::new(track, SAMPLE_RATE as i32, 1);
+    let mut started: Option<(std::time::Instant, usize)> = None;
     while let Some(frame) = stream.next().await {
+        let arrived = std::time::Instant::now();
         let mut recording = recording.lock().await;
+        let (start, start_length) = *started.get_or_insert((arrived, recording.samples.len()));
+        let written = recording.samples.len() - start_length;
+        let missing = missing_samples(arrived.saturating_duration_since(start), written);
+        let new_length = recording.samples.len() + missing;
+        recording.samples.resize(new_length, 0);
         recording.samples.extend_from_slice(&frame.data);
         recording.current_second.extend_from_slice(&frame.data);
         if recording.current_second.len() >= SAMPLE_RATE as usize {
@@ -363,8 +370,24 @@ pub(super) async fn record_track(
     }
 }
 
+/// Above the ten frames `NativeAudioStream` queues, so a late recorder task never counts audio
+/// that is still waiting in the queue as missing.
+const RECORDING_GAP_TOLERANCE: Duration = Duration::from_millis(200);
+
+/// The remote track delivers nothing while no packets arrive (DTX). Against the wall clock since
+/// the first frame, the WAV gets that time as silence and keeps the call's timeline.
+fn missing_samples(since_start: Duration, written: usize) -> usize {
+    let expected = (since_start.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
+    let tolerance = (RECORDING_GAP_TOLERANCE.as_secs_f64() * f64::from(SAMPLE_RATE)) as usize;
+    if expected > written + tolerance {
+        expected - written
+    } else {
+        0
+    }
+}
+
 #[cfg(test)]
-mod tests {
+mod recording_tests {
     use super::*;
 
     #[tokio::test]
@@ -397,5 +420,12 @@ mod tests {
         for audio in [mic, speaker, replacement, other] {
             audio.stop().await;
         }
+    }
+
+    #[test]
+    fn a_late_queue_adds_nothing_and_a_gap_becomes_silence() {
+        assert_eq!(missing_samples(Duration::from_millis(150), 0), 0);
+        assert_eq!(missing_samples(Duration::from_secs(1), 48_000 - 9_000), 0);
+        assert_eq!(missing_samples(Duration::from_secs(3), 48_000), 96_000);
     }
 }

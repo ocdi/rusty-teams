@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-16
 ---
 
-# ADR 0045: Wait for local media hold before switching meetings
+# ADR ocdi-0004: Wait for local media hold before switching meetings
 
 ## Context
 

@@ -3,7 +3,7 @@ status: proposed
 date: 2026-12-15
 ---
 
-# ADR 0043: Ask before opening Activity notifications outside Rusty Teams
+# ADR ocdi-0002: Ask before opening Activity notifications outside Rusty Teams
 
 ## Context
 

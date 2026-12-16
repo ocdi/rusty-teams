@@ -127,6 +127,7 @@ pub(super) async fn promote_escalation(
         old.peer.close();
         s.restart_requested = false;
         s.restart_attempted = false;
+        s.restart_at = None;
         s.reconnect_deadline = None;
         if s.callee_gate.media_connected() {
             advance(state, CallSignal::MediaConnected, control);
@@ -1610,6 +1611,7 @@ pub(super) async fn on_peer_event(
                     ) {
                         timeline.record("ICE restart", "peer reconnected");
                     }
+                    s.restart_at = None;
                     if s.callee_gate.media_connected() {
                         advance(state, CallSignal::MediaConnected, control);
                     }
@@ -1721,7 +1723,7 @@ fn on_peer_failed(
     if state.started_at().is_some() {
         advance(state, CallSignal::MediaDisconnected, control);
         reconnect_deadline.get_or_insert(now + reconnect_window);
-        *restart_requested = !restart_attempted;
+        *restart_requested |= !restart_attempted;
         DriveStep::Stay
     } else {
         advance(state, CallSignal::MediaFailed, control);
@@ -1776,7 +1778,7 @@ mod tests {
         let first_deadline = reconnect_deadline.expect("first failure starts reconnect window");
         assert_eq!(first_deadline, first_failure + reconnect_window);
 
-        // restart_ice consumes the request and marks its one attempt before a later failure.
+        // restart_ice consumes the request and marks the attempt before a later failure.
         restart_requested = false;
         restart_attempted = true;
         let second_failure = first_failure + Duration::from_secs(5);

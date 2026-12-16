@@ -626,6 +626,7 @@ async fn drive(
             session.restart_requested,
             inner.probe_callback_socket(),
         );
+        let retry_at = session.restart_at;
         let leave_at = session.leave_at;
         let same_peer_deadline = session.same_peer_deadline;
         let same_peer_grace_until = session.same_peer_grace_until;
@@ -690,6 +691,9 @@ async fn drive(
                     sleep_until(at).await;
                 }
             }, if restart_ready => DriveWake::RestartIce,
+            _ = sleep_until(retry_at.unwrap_or_else(far_future)), if retry_at.is_some() => {
+                DriveWake::RestartDue
+            }
             _ = sleep_until(reconnect_deadline.unwrap_or_else(far_future)), if reconnect_deadline.is_some() => {
                 DriveWake::Reconnect
             }
@@ -856,6 +860,14 @@ async fn drive(
                 )
                 .await
             }
+            DriveWake::RestartDue => {
+                session.restart_at = None;
+                session.restart_requested = session.reconnect_deadline.is_some();
+                if session.restart_requested {
+                    timeline.record("ICE restart", "due, the peer is still not connected");
+                }
+                setup::DriveStep::Stay
+            }
             DriveWake::Reconnect => {
                 record_recovery("media recovery timed out");
                 media_ticks::on_reconnect_timeout(
@@ -1004,6 +1016,7 @@ enum DriveWake {
     Device(Option<String>),
     DeviceSettle,
     RestartIce,
+    RestartDue,
     Reconnect,
     Leave,
     NextPeerTimeout,
