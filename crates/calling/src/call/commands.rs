@@ -74,6 +74,9 @@ pub(super) fn set_meeting_media_hold(
 ) {
     // The user's mute (including a server mute) survives Resume.
     s.local_hold = hold;
+    if !hold && !s.audio_disabled {
+        super::media_ticks::refresh_devices(s, options, live, control, timeline, None);
+    }
     meeting_audio(
         hold,
         s.muted,
@@ -135,6 +138,7 @@ async fn offer_hold(s: &mut DriveState, hold: bool, control: &CallControl, timel
         &s.media_leg_id,
         &s.media_links,
         &mut s.negotiator,
+        s.is_meeting,
     )
     .await
     {
@@ -175,6 +179,7 @@ pub(super) async fn offer_share_stop(s: &mut DriveState, timeline: &Timeline) {
         &s.media_leg_id,
         &s.media_links,
         &mut s.negotiator,
+        false,
     )
     .await
     {
@@ -207,6 +212,14 @@ pub(super) async fn on_command(
     command: Option<CallCommand>,
 ) -> Result<DriveStep> {
     match command {
+        Some(
+            CallCommand::SelectInput(_)
+            | CallCommand::SelectOutput(_)
+            | CallCommand::SetMicSettings(_),
+        ) if s.is_meeting && s.local_hold => {
+            // Queued picker changes must not reconfigure the other meeting's ADM.
+            control.send(CallUpdate::Notice(ON_HOLD_NOTICE.into()));
+        }
         Some(CallCommand::Mute(mute)) if s.is_meeting && s.local_hold && !mute.target(s.muted) => {
             control.send(CallUpdate::Notice(ON_HOLD_NOTICE.into()));
         }
@@ -486,6 +499,7 @@ pub(super) async fn on_command(
                             &s.media_leg_id,
                             &s.media_links,
                             &mut s.negotiator,
+                            false,
                         )
                         .await
                         {
@@ -548,6 +562,7 @@ pub(super) async fn on_command(
                     &s.media_leg_id,
                     &s.media_links,
                     &mut s.negotiator,
+                    false,
                 )
                 .await
                 {
@@ -790,6 +805,7 @@ pub(super) async fn on_command(
                             &s.media_leg_id,
                             &s.media_links,
                             &mut s.negotiator,
+                            false,
                         )
                         .await
                         {
