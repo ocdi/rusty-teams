@@ -961,6 +961,33 @@ mod keys {
     }
 
     #[gpui_kit::test]
+    fn backspace_shortens_then_removes_a_person_mention(cx: &mut TestAppContext) {
+        let mut typist = typist(cx);
+        let composer = typist.composer.clone();
+        typist.act(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_conversation("demo-chat", window, cx);
+            });
+        });
+        typist.type_text("Hi @Mara");
+        typist.press("tab");
+        let original = typist.outgoing();
+        assert_eq!(typist.value(), "Hi @Mara Lindqvist ");
+
+        typist.press("backspace");
+        assert_eq!(typist.value(), "Hi @Mara");
+        let outgoing = typist.outgoing();
+        assert_eq!(outgoing.mentions[0].target, original.mentions[0].target);
+        let (html, placed) = teams_core::apply_mentions(&outgoing.html(), &outgoing.mentions);
+        assert_eq!(html, r#"Hi <at id="0">Mara</at>"#);
+        assert_eq!(placed.len(), 1);
+
+        typist.press("backspace");
+        assert_eq!(typist.value(), "Hi ");
+        assert!(typist.outgoing().mentions.is_empty());
+    }
+
+    #[gpui_kit::test]
     fn choosing_a_channel_tag_keeps_its_tag_id(cx: &mut TestAppContext) {
         let mut typist = typist(cx);
         let composer = typist.composer.clone();
