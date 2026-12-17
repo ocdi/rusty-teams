@@ -261,9 +261,9 @@ settings:
     spellcheck_languages_detail: "Sistemde bulunmayan sözlükler GitHub'dan (wooorm/dictionaries) indirilir."
     spellcheck_download_failed: "İndirilemeyen diller: %{languages}"
     spellcheck_downloading: "%{language} (indiriliyor...)"
+  notifications:
     activity_links: "Sormadan açılacak etkinlik bağlantıları"
     ask_again: "Yeniden sor"
-  notifications:
     weekly_pause: "Haftalık duraklatma"
     pause_detail: "Bu cihazdaki bildirimleri seçtiğiniz yerel saatlerde duraklatın."
     pause_days: "Duraklatmanın başlayacağı günler"
@@ -1805,11 +1805,11 @@ composer:
     style_heading_1: Başlık 1
     style_heading_2: Başlık 2
     style_heading_3: Başlık 3
+  mention:
+    channel: Kanal
     suggestions: "Öneriler"
     tag_one: "1 kişi"
     tag_many: "%{count} kişi"
-  mention:
-    channel: Kanal
     tag: Etiket
     team: Ekip
   plus:
@@ -2287,14 +2287,14 @@ state:
     added_all_history: "%{initiator}, %{targets} kişisini sohbete ekledi ve tüm sohbet geçmişini paylaştı."
     added_history_day: "%{initiator}, %{targets} kişisini sohbete ekledi ve son bir günün sohbet geçmişini paylaştı."
     added_history_days: "%{initiator}, %{targets} kişisini sohbete ekledi ve son %{days} günün sohbet geçmişini paylaştı."
+activity:
+  a_team: bir ekip
   cannot_open: "Rusty Teams bu bildirimi açamıyor. Kullanılabilir bir bağlantı yok."
   open_app: "%{app} uygulamasından gelen bağlantı açılsın mı?"
   open_external: "Bu bildirim Rusty Teams dışında açılsın mı?"
   external_detail: "Rusty Teams bu bildirimi görüntüleyemiyor. Başka bir uygulamada açılsın mı?"
   browser_detail: "Rusty Teams bu bildirimi görüntüleyemiyor. Tarayıcınızda açılsın mı?"
   remember_app: "Bu sitede bu uygulamadan gelen bildirimleri her zaman aç"
-activity:
-  a_team: bir ekip
   added_you: "%{actor} sizi %{team} ekibine ekledi"
   agent_proposals: Agent önerileri
   asked_join_meeting: "%{actor} sizden bir toplantıya katılmanızı istedi"

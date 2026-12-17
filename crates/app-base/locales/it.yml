@@ -261,9 +261,9 @@ settings:
     spellcheck_languages_detail: I dizionari mancanti nel sistema vengono scaricati da GitHub (wooorm/dictionaries)
     spellcheck_download_failed: "Impossibile scaricare: %{languages}"
     spellcheck_downloading: "%{language} (download in corso...)"
+  notifications:
     activity_links: "Link delle attività da aprire senza conferma"
     ask_again: "Chiedi di nuovo"
-  notifications:
     weekly_pause: Pausa settimanale
     pause_detail: Sospendi le notifiche su questo dispositivo agli orari locali selezionati.
     pause_days: Giorni di inizio della pausa
@@ -1805,11 +1805,11 @@ composer:
     style_heading_1: Titolo 1
     style_heading_2: Titolo 2
     style_heading_3: Titolo 3
+  mention:
+    channel: Canale
     suggestions: "Suggerimenti"
     tag_one: "1 persona"
     tag_many: "%{count} persone"
-  mention:
-    channel: Canale
     tag: Tag
     team: Team
   plus:
@@ -2287,14 +2287,14 @@ state:
     added_all_history: "%{initiator} ha aggiunto %{targets} alla chat e ha condiviso tutta la cronologia della chat."
     added_history_day: "%{initiator} ha aggiunto %{targets} alla chat e ha condiviso la cronologia della chat dell'ultimo giorno."
     added_history_days: "%{initiator} ha aggiunto %{targets} alla chat e ha condiviso la cronologia della chat degli ultimi %{days} giorni."
+activity:
+  a_team: un team
   cannot_open: "Rusty Teams non può aprire questa notifica. Nessun link utilizzabile."
   open_app: "Aprire un link da %{app}?"
   open_external: "Aprire questa notifica al di fuori di Rusty Teams?"
   external_detail: "Rusty Teams non può visualizzare questa notifica. Aprirla in un’altra app?"
   browser_detail: "Rusty Teams non può visualizzare questa notifica. Aprirla nel browser?"
   remember_app: "Apri sempre le notifiche di questa app su questo sito"
-activity:
-  a_team: un team
   added_you: "%{actor} ti ha aggiunto a %{team}"
   agent_proposals: Proposte degli agenti
   asked_join_meeting: "%{actor} ti ha chiesto di partecipare a una riunione"

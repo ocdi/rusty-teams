@@ -261,9 +261,9 @@ settings:
     spellcheck_languages_detail: Słowniki, których brakuje w systemie, są pobierane z GitHuba (wooorm/dictionaries)
     spellcheck_download_failed: "Nie udało się pobrać: %{languages}"
     spellcheck_downloading: "%{language} (pobieranie...)"
+  notifications:
     activity_links: "Linki z aktywności otwierane bez pytania"
     ask_again: "Zapytaj ponownie"
-  notifications:
     weekly_pause: "Cotygodniowa przerwa"
     pause_detail: "Wstrzymaj powiadomienia na tym urządzeniu w wybranych godzinach czasu lokalnego."
     pause_days: "Dni rozpoczęcia przerwy"
@@ -1805,11 +1805,11 @@ composer:
     style_heading_1: "Nagłówek 1"
     style_heading_2: "Nagłówek 2"
     style_heading_3: "Nagłówek 3"
+  mention:
+    channel: "Kanał"
     suggestions: "Sugestie"
     tag_one: "1 osoba"
     tag_many: "Liczba osób: %{count}"
-  mention:
-    channel: "Kanał"
     tag: "Tag"
     team: "Zespół"
   plus:
@@ -2287,14 +2287,14 @@ state:
     added_all_history: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił całą historię czatu."
     added_history_day: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił historię czatu z ostatniego dnia."
     added_history_days: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił historię czatu z ostatnich dni: %{days}."
+activity:
+  a_team: "zespołu"
   cannot_open: "Rusty Teams nie może otworzyć tego powiadomienia. Brak prawidłowego linku."
   open_app: "Otworzyć link z aplikacji %{app}?"
   open_external: "Otworzyć to powiadomienie poza Rusty Teams?"
   external_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w innej aplikacji?"
   browser_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w przeglądarce?"
   remember_app: "Zawsze otwieraj powiadomienia z tej aplikacji w tej witrynie"
-activity:
-  a_team: "zespołu"
   added_you: "%{actor} dodaje Cię do: %{team}"
   agent_proposals: "Propozycje agentów"
   asked_join_meeting: "%{actor} prosi Cię o dołączenie do spotkania"
