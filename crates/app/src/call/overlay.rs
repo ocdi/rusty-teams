@@ -119,11 +119,26 @@ struct ShareSession {
     minimize_checked: bool,
 }
 
+struct PreviewOwner {
+    app: Entity<AppState>,
+    id: u64,
+}
+
+impl PreviewOwner {
+    fn pending(&self, cx: &App) -> bool {
+        self.app
+            .read(cx)
+            .prejoin
+            .as_ref()
+            .is_some_and(|join| join.separate_window && join.id == self.id)
+    }
+}
+
 pub struct CallWindows {
     app: Entity<AppState>,
     main_native: Option<NativeHandle>,
     stage: Option<AnyWindowHandle>,
-    preview: Option<(u64, AnyWindowHandle)>,
+    preview: Option<(PreviewOwner, AnyWindowHandle)>,
     stage_native: Option<NativeHandle>,
     stage_opening: bool,
     stage_closed_by_user: bool,
@@ -392,32 +407,46 @@ impl CallWindows {
     }
 
     fn sync_preview(&mut self, cx: &mut Context<Self>) {
-        if self.stage_opening {
+        // The stage follows the home org again when a guest call ends.
+        // Its preview still belongs to the guest until Join or Cancel.
+        if self.stage_opening
+            || self
+                .preview
+                .as_ref()
+                .is_some_and(|(owner, _)| owner.pending(cx))
+        {
             return;
         }
-        let pending = self
-            .app
-            .read(cx)
-            .prejoin
-            .as_ref()
-            .filter(|pending| pending.separate_window);
-        if self.preview.map(|(id, _)| id) == pending.map(|pending| pending.id) {
-            return;
-        }
-        let pending = pending.cloned();
         if let Some((_, handle)) = self.preview.take() {
             handle
                 .update(cx, |_, window, _| window.remove_window())
                 .ok();
         }
-        let Some(pending) = pending else { return };
+        let Some(pending) = self
+            .app
+            .read(cx)
+            .prejoin
+            .as_ref()
+            .filter(|pending| pending.separate_window)
+            .cloned()
+        else {
+            return;
+        };
         let options = Self::stage_options(pending.join.title.clone(), cx);
         let app = self.app.clone();
         let id = pending.id;
         match gpui_kit::open_window(options, cx, move |window, cx| {
             cx.new(|cx| MeetingPreviewWindow::new(app, &pending, window, cx))
         }) {
-            Ok((handle, _)) => self.preview = Some((id, handle)),
+            Ok((handle, _)) => {
+                self.preview = Some((
+                    PreviewOwner {
+                        app: self.app.clone(),
+                        id,
+                    },
+                    handle,
+                ))
+            }
             Err(_) => {
                 self.app
                     .update(cx, |state, cx| state.cancel_prejoin(id, cx));
@@ -947,8 +976,8 @@ impl CallWindows {
 
 #[cfg(test)]
 mod tests {
-    use super::{AppState, CallWindows};
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use super::{AppState, CallWindows, PreviewOwner};
+    use gpui_kit::{App, AppContext as _, TestAppContext};
 
     #[gpui_kit::test]
     fn a_replacement_preview_reopens_the_stage_after_a_close(cx: &mut TestAppContext) {
@@ -979,6 +1008,41 @@ mod tests {
                 windows.sync_stage(cx);
                 assert!(windows.stage_opening);
             });
+        });
+    }
+
+    #[gpui_kit::test]
+    fn preview_lifetime_follows_the_guest_even_with_matching_home_join_id(cx: &mut TestAppContext) {
+        cx.update(gpui_kit::init);
+        cx.update(|cx| {
+            let org = |cx: &mut App| {
+                let app = cx.new(|_| {
+                    AppState::new(
+                        std::sync::Arc::new(store::Store::open_in_memory().unwrap()),
+                        crate::app_state::Mode {
+                            demo: true,
+                            ..Default::default()
+                        },
+                    )
+                });
+                app.update(cx, |state, cx| {
+                    state.demo_live_meetings();
+                    state.join_meeting_call("demo-chat-meeting-standup", cx);
+                    state.prejoin.as_mut().unwrap().separate_window = true;
+                });
+                app
+            };
+            let guest = org(cx);
+            let home = org(cx);
+            let id = guest.read(cx).prejoin.as_ref().unwrap().id;
+            let owner = PreviewOwner {
+                app: guest.clone(),
+                id,
+            };
+            home.update(cx, |state, cx| assert!(state.cancel_prejoin(id, cx)));
+            assert!(owner.pending(cx));
+            guest.update(cx, |state, cx| assert!(state.cancel_prejoin(id, cx)));
+            assert!(!owner.pending(cx));
         });
     }
 }
