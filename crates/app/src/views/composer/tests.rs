@@ -467,6 +467,20 @@ mod keys {
         assert_eq!(typist.value(), "hello\u{FFFC} @Mara Lindqvist ");
 
         let outgoing = typist.outgoing();
+        typist.press("backspace");
+        let shortened = typist.outgoing();
+        assert_eq!(shortened.mentions[0].target, outgoing.mentions[0].target);
+        let (html, _) = teams_core::apply_mentions(&shortened.html(), &shortened.mentions);
+        assert_eq!(
+            html,
+            "hello<img src=\"../hostedContents/1/$value\"> <at id=\"0\">Mara</at>"
+        );
+        typist.press("secondary-z");
+        assert_eq!(typist.value(), "hello\u{FFFC} @Mara Lindqvist ");
+        assert_eq!(typist.outgoing().mentions, outgoing.mentions);
+        typist.press(REDO);
+        assert_eq!(typist.value(), "hello\u{FFFC} @Mara");
+        assert_eq!(typist.outgoing().mentions, shortened.mentions);
         typist.act(|window, cx| {
             composer.update(cx, |composer, cx| composer.restore(&outgoing, window, cx))
         });
