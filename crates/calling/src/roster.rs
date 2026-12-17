@@ -148,6 +148,9 @@ impl Roster {
     }
 
     pub fn apply(&mut self, body: &Value) -> bool {
+        if body["type"] == "MultiPartyEndpoint" {
+            return self.apply_snapshot(body);
+        }
         self.apply_update(body, false)
     }
 
@@ -162,7 +165,25 @@ impl Roster {
         };
         for (mri, participant) in participants {
             let state = participant["state"].as_str().or_else(|| {
-                (infer_active && participant["endpoints"].is_object()).then_some(ACTIVE)
+                let endpoints = participant["endpoints"].as_object()?;
+                if infer_active {
+                    return Some(ACTIVE);
+                }
+                // Full endpoint rosters need not carry the Delta membership
+                // state. Do not turn preview subscribers into live tiles.
+                if body["type"] != "MultiPartyEndpoint" {
+                    return None;
+                }
+                Some(
+                    if endpoints
+                        .values()
+                        .any(|ep| ep["lobby"].is_object() || live_endpoint(ep))
+                    {
+                        ACTIVE
+                    } else {
+                        "inactive"
+                    },
+                )
             });
             let departed = participant.is_null() || state == Some("inactive");
             if state.is_none() && !departed {
@@ -222,8 +243,7 @@ impl Roster {
     }
 
     pub(crate) fn apply_preview_snapshot(&mut self, snapshot: &Value) {
-        // Only the preview interprets stateless endpoints. It checks `joined`
-        // before showing them; a live call also has roster-only subscribers.
+        // The preview also tracks subscribers for headcount exclusions.
         self.apply_full(snapshot, snapshot["type"] == "MultiPartyEndpoint");
     }
 
@@ -241,7 +261,17 @@ impl Roster {
         });
     }
 
+    pub(crate) fn stale_snapshot(&self, snapshot: &Value) -> bool {
+        snapshot["sequenceNumber"]
+            .as_u64()
+            .zip(self.snapshot_sequence)
+            .is_some_and(|(seq, floor)| seq < floor)
+    }
+
     fn apply_full(&mut self, snapshot: &Value, infer_active: bool) -> bool {
+        if self.stale_snapshot(snapshot) {
+            return false;
+        }
         let before = self.members.clone();
         let old_lobby_count = self.lobby_count;
         self.apply_update(snapshot, infer_active);
@@ -456,6 +486,11 @@ pub fn direct_roster(members: &[(&str, &str)]) -> Value {
     serde_json::json!({"participants": participants})
 }
 
+fn live_endpoint(endpoint: &Value) -> bool {
+    endpoint["call"].is_object()
+        && endpoint["endpointState"]["endpointProperties"]["preheatProperties"] != 1
+}
+
 fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&Member>) -> Member {
     let display_name = participant["details"]["displayName"]
         .as_str()
@@ -480,12 +515,13 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
     let joined = if participant.get("endpoints").is_none() {
         previous.is_none_or(|member| member.joined)
     } else {
-        in_call.iter().any(|endpoint| {
-            endpoint["call"].is_object()
-                && endpoint["endpointState"]["endpointProperties"]["preheatProperties"] != 1
-        })
+        in_call.iter().any(|endpoint| live_endpoint(endpoint))
     };
-    let muted = !in_call.is_empty() && in_call.iter().all(|endpoint| endpoint_muted(endpoint));
+    let muted = if participant.get("endpoints").is_none() {
+        previous.is_some_and(|member| member.muted)
+    } else {
+        !in_call.is_empty() && in_call.iter().all(|endpoint| endpoint_muted(endpoint))
+    };
     // Teams checks the first unmapped endpoint, not the mute flag or the
     // participant's membership state. Reduced updates can omit endpoints.
     let on_hold = if participant.get("endpoints").is_none() {
@@ -508,9 +544,13 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
                             .all(|stream| stream["direction"] == "inactive")
                 })
     };
-    let server_muted = in_call
-        .iter()
-        .any(|endpoint| endpoint_server_muted(endpoint));
+    let server_muted = if participant.get("endpoints").is_none() {
+        previous.is_some_and(|member| member.server_muted)
+    } else {
+        in_call
+            .iter()
+            .any(|endpoint| endpoint_server_muted(endpoint))
+    };
     let audio_sources = in_call
         .iter()
         .flat_map(|endpoint| audio_streams(endpoint))
@@ -865,6 +905,34 @@ mod tests {
         roster.apply(&delta(json!({"8:orgid:a": local})));
         assert!(roster.members()[0].muted);
         assert!(!roster.members()[0].server_muted);
+    }
+
+    #[test]
+    fn full_endpoint_push_repairs_a_missed_mute_and_departure_without_losing_newer_changes() {
+        let mut roster = Roster::default();
+        roster.apply(&delta(json!({
+            "ana":participant("Ana", 1, ACTIVE, false, 201),
+            "gone":participant("Bo", 1, ACTIVE, false, 301),
+            "subscriber":participant("Dee", 1, ACTIVE, false, 501),
+            "later":participant("Cai", 6, ACTIVE, false, 401)
+        })));
+        let mut muted = participant("Ana", 4, ACTIVE, true, 201);
+        muted.as_object_mut().unwrap().remove("state");
+        let mut full = json!({"type":"MultiPartyEndpoint","sequenceNumber":5,
+            "participants":{"ana":muted,"subscriber":{"endpoints":{"ep":{}}}}});
+        assert!(roster.apply(&full));
+        assert_eq!(roster.entries().len(), 2);
+        assert!(roster.entries()[0].muted);
+        assert_eq!(roster.entries()[1].mri, "later");
+        full["sequenceNumber"] = json!(4);
+        full["participants"] = json!({});
+        assert!(!roster.apply(&full));
+        roster.apply(&json!({"sequenceNumber":7,"participants":{"ana":{"state":"active"}}}));
+        assert!(roster.entries()[0].muted);
+        roster.apply(&delta(
+            json!({"ana":participant("Ana", 8, ACTIVE, false, 201)}),
+        ));
+        assert!(!roster.entries()[0].muted);
     }
 
     #[test]
