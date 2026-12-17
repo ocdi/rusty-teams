@@ -61,6 +61,7 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0044](0044-macos-reopens-playout-on-output-format-change.md) | macOS reopens the playout when the output format changes |
 | [0045](0045-chromium-sign-in-browser-uses-a-debugging-pipe.md) | A Chromium sign-in browser talks DevTools over a pipe |
 | [0046](0046-prejoin-roster-lifetime.md) | Tie the meeting preview roster to the pending join |
+| [0050](0050-firefox-profile-exempts-teams-from-tracking-protection.md) | The Firefox profile exempts the Teams sites from tracking protection |
 | [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
 | [ocdi-0002](ocdi-0002-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
 | [ocdi-0003](ocdi-0003-meeting-media-recovery.md) | Recover meeting media within the existing call |
