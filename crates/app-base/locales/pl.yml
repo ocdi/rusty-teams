@@ -261,6 +261,8 @@ settings:
     spellcheck_languages_detail: Słowniki, których brakuje w systemie, są pobierane z GitHuba (wooorm/dictionaries)
     spellcheck_download_failed: "Nie udało się pobrać: %{languages}"
     spellcheck_downloading: "%{language} (pobieranie...)"
+    activity_links: "Linki z aktywności otwierane bez pytania"
+    ask_again: "Zapytaj ponownie"
   notifications:
     weekly_pause: "Cotygodniowa przerwa"
     pause_detail: "Wstrzymaj powiadomienia na tym urządzeniu w wybranych godzinach czasu lokalnego."
@@ -736,6 +738,10 @@ calls:
     speaker: Głośnik
     join_now: Dołącz teraz
     choose_av: "Wybierz ustawienia wideo i audio, a potem dołącz"
+    joined_one: "Dołączyła 1 inna osoba"
+    joined_many: "Pozostałe osoby, które dołączyły: %{count}"
+    joined_over_99: "Dołączyło ponad 99 innych osób"
+    in_meeting: "Na tym spotkaniu"
   join_dialog:
     title: Dołącz przy użyciu identyfikatora spotkania
     meeting_id: Identyfikator spotkania
@@ -1799,6 +1805,9 @@ composer:
     style_heading_1: "Nagłówek 1"
     style_heading_2: "Nagłówek 2"
     style_heading_3: "Nagłówek 3"
+    suggestions: "Sugestie"
+    tag_one: "1 osoba"
+    tag_many: "Liczba osób: %{count}"
   mention:
     channel: "Kanał"
     tag: "Tag"
@@ -2278,6 +2287,12 @@ state:
     added_all_history: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił całą historię czatu."
     added_history_day: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił historię czatu z ostatniego dnia."
     added_history_days: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił historię czatu z ostatnich dni: %{days}."
+  cannot_open: "Rusty Teams nie może otworzyć tego powiadomienia. Brak prawidłowego linku."
+  open_app: "Otworzyć link z aplikacji %{app}?"
+  open_external: "Otworzyć to powiadomienie poza Rusty Teams?"
+  external_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w innej aplikacji?"
+  browser_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w przeglądarce?"
+  remember_app: "Zawsze otwieraj powiadomienia z tej aplikacji w tej witrynie"
 activity:
   a_team: "zespołu"
   added_you: "%{actor} dodaje Cię do: %{team}"

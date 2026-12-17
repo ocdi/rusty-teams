@@ -261,6 +261,8 @@ settings:
     spellcheck_languages_detail: "Словники, яких немає в системі, завантажуються з GitHub (wooorm/dictionaries)"
     spellcheck_download_failed: "Не вдалося завантажити: %{languages}"
     spellcheck_downloading: "%{language} (завантаження...)"
+    activity_links: "Посилання зі стрічки дій, які відкриваються без підтвердження"
+    ask_again: "Запитати знову"
   notifications:
     weekly_pause: "Щотижнева пауза"
     pause_detail: "Призупиняти сповіщення на цьому пристрої у вибраний місцевий час."
@@ -736,6 +738,10 @@ calls:
     speaker: Динамік
     join_now: Приєднатися зараз
     choose_av: "Виберіть налаштування відео й аудіо, а потім приєднайтеся"
+    joined_one: "Приєдналася ще 1 особа"
+    joined_many: "Інших учасників: %{count}"
+    joined_over_99: "Приєдналося понад 99 інших учасників"
+    in_meeting: "На цій нараді"
   join_dialog:
     title: Приєднатися за ідентифікатором наради
     meeting_id: Ідентифікатор наради
@@ -1799,6 +1805,9 @@ composer:
     style_heading_1: "Заголовок 1"
     style_heading_2: "Заголовок 2"
     style_heading_3: "Заголовок 3"
+    suggestions: "Пропозиції"
+    tag_one: "1 особа"
+    tag_many: "Кількість осіб: %{count}"
   mention:
     channel: "Канал"
     tag: "Тег"
@@ -2278,6 +2287,12 @@ state:
     added_all_history: "%{initiator}: до чату додано %{targets}, надано доступ до всієї історії чату."
     added_history_day: "%{initiator}: до чату додано %{targets}, надано доступ до історії чату за останній день."
     added_history_days: "%{initiator}: до чату додано %{targets}, надано доступ до історії чату за останні %{days} дн."
+  cannot_open: "Rusty Teams не може відкрити це сповіщення. Немає придатного посилання."
+  open_app: "Відкрити посилання з програми %{app}?"
+  open_external: "Відкрити це сповіщення поза Rusty Teams?"
+  external_detail: "Rusty Teams не може показати це сповіщення. Відкрити його в іншій програмі?"
+  browser_detail: "Rusty Teams не може показати це сповіщення. Відкрити його в браузері?"
+  remember_app: "Завжди відкривати сповіщення цієї програми на цьому сайті"
 activity:
   a_team: "без назви"
   added_you: "%{actor}: вас додано до команди %{team}"

@@ -261,6 +261,8 @@ settings:
     spellcheck_languages_detail: 系統缺少的字典會從 GitHub (wooorm/dictionaries) 下載
     spellcheck_download_failed: "無法下載：%{languages}"
     spellcheck_downloading: "%{language}（下載中...）"
+    activity_links: "不詢問就開啟的活動連結"
+    ask_again: "再次詢問"
   notifications:
     weekly_pause: "每週暫停時段"
     pause_detail: "在指定的本機時間暫停這台裝置的通知。"
@@ -736,6 +738,10 @@ calls:
     speaker: 喇叭
     join_now: 立即加入
     choose_av: "請選擇您的視訊和音訊設定，然後加入"
+    joined_one: "另有 1 人加入"
+    joined_many: "另有 %{count} 人加入"
+    joined_over_99: "另有超過 99 人加入"
+    in_meeting: "在此會議中"
   join_dialog:
     title: 使用會議識別碼加入
     meeting_id: 會議識別碼
@@ -1799,6 +1805,9 @@ composer:
     style_heading_1: "標題 1"
     style_heading_2: "標題 2"
     style_heading_3: "標題 3"
+    suggestions: "建議"
+    tag_one: "1 人"
+    tag_many: "%{count} 人"
   mention:
     channel: "頻道"
     tag: "標籤"
@@ -2278,6 +2287,12 @@ state:
     added_all_history: "%{initiator} 已將 %{targets} 新增至聊天，並分享所有聊天記錄。"
     added_history_day: "%{initiator} 已將 %{targets} 新增至聊天，並分享過去 1 天的聊天記錄。"
     added_history_days: "%{initiator} 已將 %{targets} 新增至聊天，並分享過去 %{days} 天的聊天記錄。"
+  cannot_open: "Rusty Teams 無法開啟此通知。沒有可用的連結。"
+  open_app: "要開啟來自 %{app} 的連結嗎？"
+  open_external: "要在 Rusty Teams 以外開啟此通知嗎？"
+  external_detail: "Rusty Teams 無法顯示此通知。要在其他應用程式中開啟嗎？"
+  browser_detail: "Rusty Teams 無法顯示此通知。要在瀏覽器中開啟嗎？"
+  remember_app: "一律在此網站開啟來自此應用程式的通知"
 activity:
   a_team: "團隊"
   added_you: "%{actor} 已將您新增至 %{team}"
