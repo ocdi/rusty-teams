@@ -119,15 +119,25 @@ impl SelectableRichText {
     }
 }
 
-/// Paints each picture that has loaded and answers the ranges it covered.
-fn paint_inline_images(
+pub struct InlinePictures {
+    ranges: Vec<Range<usize>>,
+    pictures: Vec<InlinePicture>,
+}
+
+enum InlinePicture {
+    Still(Bounds<Pixels>, std::sync::Arc<RenderImage>),
+    Animated(AnyElement),
+}
+
+fn prepaint_inline_images(
     images: &[(Range<usize>, Resource)],
     text: &str,
     layout: &TextLayout,
     window: &mut Window,
     cx: &mut App,
-) -> Vec<Range<usize>> {
-    let mut painted = Vec::new();
+) -> InlinePictures {
+    let mut ranges = Vec::new();
+    let mut pictures = Vec::new();
     let line_height = layout.line_height();
     let left = layout.bounds().left();
     for (range, resource) in images {
@@ -145,17 +155,27 @@ fn paint_inline_images(
         let center_x = line.left + (line.right - line.left) / 2.;
         let origin = point(center_x - side / 2., line.top + (line_height - side) / 2.);
         let image_bounds = Bounds::new(origin, size(side, side));
-        let _ = window.paint_image(
-            image_bounds,
-            image_bounds,
-            Corners::default(),
-            image,
-            0,
-            false,
-        );
-        painted.push(range.clone());
+        // Only animated pictures need an element. GPUI retains the frame clock
+        // by ID and pauses playback for reduced motion and inactive windows.
+        let picture = if image.frame_count() > 1 {
+            let mut element = img(ImageSource::Render(image))
+                .id(("inline-emoji", range.start))
+                .size(side)
+                .into_any_element();
+            element.prepaint_as_root(
+                origin,
+                image_bounds.size.map(AvailableSpace::Definite),
+                window,
+                cx,
+            );
+            InlinePicture::Animated(element)
+        } else {
+            InlinePicture::Still(image_bounds, image)
+        };
+        ranges.push(range.clone());
+        pictures.push(picture);
     }
-    painted
+    InlinePictures { ranges, pictures }
 }
 
 /// How much larger an emoji glyph is drawn so one emoji is as wide as an inline image, from
@@ -351,7 +371,12 @@ impl IntoElement for SelectableRichText {
 
 impl Element for SelectableRichText {
     type RequestLayoutState = Participant;
-    type PrepaintState = (Hitbox, Option<LinkTooltip>, Option<LinkContextMenu>);
+    type PrepaintState = (
+        Hitbox,
+        Option<LinkTooltip>,
+        Option<LinkContextMenu>,
+        InlinePictures,
+    );
 
     fn id(&self) -> Option<ElementId> {
         Some(self.id.clone())
@@ -401,7 +426,14 @@ impl Element for SelectableRichText {
         let menu = LinkContextMenu::prepaint(global_id, has_links, window, cx);
         let menu_open = menu.as_ref().is_some_and(LinkContextMenu::is_open);
         let tooltip = LinkTooltip::prepaint(global_id, has_links && !menu_open, window);
-        (hitbox, tooltip, menu)
+        let pictures = prepaint_inline_images(
+            &self.inline_images,
+            &self.text,
+            self.styled_text.layout(),
+            window,
+            cx,
+        );
+        (hitbox, tooltip, menu, pictures)
     }
 
     fn paint(
@@ -410,7 +442,7 @@ impl Element for SelectableRichText {
         inspector_id: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
         participant: &mut Self::RequestLayoutState,
-        (hitbox, tooltip, menu): &mut Self::PrepaintState,
+        (hitbox, tooltip, menu, pictures): &mut Self::PrepaintState,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -461,12 +493,26 @@ impl Element for SelectableRichText {
             window,
             cx,
         );
-        let pictured = paint_inline_images(&self.inline_images, &self.text, &layout, window, cx);
+        for picture in &mut pictures.pictures {
+            match picture {
+                InlinePicture::Still(bounds, image) => {
+                    let _ = window.paint_image(
+                        *bounds,
+                        *bounds,
+                        Corners::default(),
+                        image.clone(),
+                        0,
+                        false,
+                    );
+                }
+                InlinePicture::Animated(element) => element.paint(window, cx),
+            }
+        }
         // An emoji with a bundled picture is drawn from the font only until the picture loads.
         let glyphs: Vec<_> = self
             .emoji_glyphs
             .iter()
-            .filter(|range| !pictured.contains(range))
+            .filter(|range| !pictures.ranges.contains(range))
             .cloned()
             .collect();
         paint_emoji_glyphs(

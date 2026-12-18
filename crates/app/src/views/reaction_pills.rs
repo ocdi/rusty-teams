@@ -95,6 +95,7 @@ fn reaction_emoji(glyph: &str, label: &str, size: f32, directory: &Directory) ->
     };
     match directory.image(&image.url) {
         Some(entry) => img(bounded(entry.path.clone()))
+            .id("reaction-image")
             .size(px(size))
             .object_fit(ObjectFit::Contain)
             .flex_none()
@@ -253,8 +254,9 @@ fn tab_button(
         })
 }
 
-fn entry_row(entry: &ReactionEntry, directory: &Directory) -> Div {
+fn entry_row(index: usize, entry: &ReactionEntry, directory: &Directory) -> Stateful<Div> {
     h_flex()
+        .id(("reactor", index))
         .h(px(ENTRY_HEIGHT))
         .flex_none()
         .px(px(8.))
@@ -338,7 +340,12 @@ fn popover(
                 .id("reaction-popover-entries")
                 .max_h(px(POPOVER_MAX_HEIGHT))
                 .overflow_y_scrollbar()
-                .children(entries.iter().map(|entry| entry_row(entry, directory))),
+                .children(
+                    entries
+                        .iter()
+                        .enumerate()
+                        .map(|(index, entry)| entry_row(index, entry, directory)),
+                ),
         );
     deferred(
         anchored()

@@ -106,12 +106,18 @@ fn highlighted_text(text: String, highlight: Range<usize>, size: f32, color: Hsl
         .child(StyledText::new(text).with_highlights(marks))
 }
 
-pub(super) fn custom_image(key: &str, directory: &Directory, size: f32) -> AnyElement {
+pub(super) fn custom_image(
+    key: &str,
+    directory: &Directory,
+    size: f32,
+    id: ElementId,
+) -> AnyElement {
     let Some(emoji) = chatsvc::custom_emoji(key) else {
         return div().into_any_element();
     };
     match directory.image(&emoji.image_url()) {
         Some(image) => img(bounded(image.path.clone()))
+            .id(id)
             .size(px(size))
             .object_fit(ObjectFit::Contain)
             .into_any_element(),
@@ -155,7 +161,7 @@ fn row(
             None,
             highlight,
             *recent,
-            custom_image(key, directory, 20.),
+            custom_image(key, directory, 20., "suggestion-image".into()),
         ),
     };
     let code = format!(":{name}:");

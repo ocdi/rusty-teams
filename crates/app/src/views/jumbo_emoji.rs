@@ -132,15 +132,16 @@ pub fn jumbo_row(
         .gap(px(EMOTICON_GAP))
         .when(own, |row| row.justify_end())
         .children(jumbo.iter().enumerate().map(|(index, emoji)| {
+            let id = ElementId::Name(format!("jumbo-{message_key}-{index}").into());
             if let Some(key) = emoji
                 .id
                 .as_deref()
                 .filter(|key| chatsvc::custom_emoji(key).is_some())
             {
-                return super::emoji_popup::custom_image(key, directory, EMOTICON_SIZE);
+                return super::emoji_popup::custom_image(key, directory, EMOTICON_SIZE, id);
             }
             JumboEmoticon {
-                id: ElementId::Name(format!("jumbo-{message_key}-{index}").into()),
+                id,
                 emoji: emoji.clone(),
             }
             .into_any_element()
