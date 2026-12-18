@@ -8,6 +8,7 @@ mod peer_sdp;
 pub mod prejoin;
 mod recovery;
 #[cfg(test)]
+#[path = "tests/recovery_drive.rs"]
 mod recovery_drive;
 mod setup;
 mod share_carry;
