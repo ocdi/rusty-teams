@@ -380,8 +380,13 @@ impl AppState {
             lobby: conversation_id == DEMO_LOBBY_MEETING,
             organizer: conversation_id != DEMO_LOBBY_MEETING,
         };
-        let title = selection_for(&self.sidebar, conversation_id)
-            .map(|selection| crate::app_state::selection_title(&self.sidebar, &selection))
+        let title = meeting
+            .subject
+            .clone()
+            .or_else(|| {
+                selection_for(&self.sidebar, conversation_id)
+                    .map(|selection| crate::app_state::selection_title(&self.sidebar, &selection))
+            })
             .unwrap_or_else(|| "Meeting".to_owned());
         let join = MeetingJoin {
             organizer: is_organizer(&meeting, self.directory.me.as_ref()),
@@ -1867,12 +1872,29 @@ impl AppState {
     }
 
     pub fn demo_live_meetings(&mut self) {
-        for conversation_id in ["demo-chat-meeting-standup", DEMO_LOBBY_MEETING] {
+        const CHANNEL: &str = "demo-channel-1-1";
+        for conversation_id in ["demo-chat-meeting-standup", DEMO_LOBBY_MEETING, CHANNEL] {
             self.live_meetings.insert(
                 conversation_id.to_owned(),
                 LiveMeeting {
+                    subject: (conversation_id == CHANNEL).then(|| "Release 42 rollout".to_owned()),
+                    started_at: Some(now_unix() - 453),
+                    attendance: calling::call::prejoin::Attendance {
+                        count: if conversation_id == DEMO_LOBBY_MEETING {
+                            DEMO_SMALL_MEETING
+                        } else {
+                            DEMO_CROWD
+                        },
+                        people: demo_guests(2)
+                            .into_iter()
+                            .map(|(_, name)| calling::call::prejoin::Attendee {
+                                user_id: None,
+                                name,
+                            })
+                            .collect(),
+                    },
                     thread_id: conversation_id.to_owned(),
-                    message_id: None,
+                    message_id: (conversation_id == CHANNEL).then(|| "t3".to_owned()),
                     conversation_url: None,
                     expiration: Some(now_unix() + DEMO_LIVE_MINUTES * 60),
                     organizer_id: Some("demo-jonas".to_owned()),
@@ -1913,8 +1935,29 @@ impl AppState {
             return;
         }
         let thread_id = conversation_id.to_owned();
-        let receiver =
-            crate::runtime::spawn(async move { launcher.live_meeting(&thread_id).await });
+        let store = self.store.clone();
+        let receiver = crate::runtime::spawn(async move {
+            let mut meeting = launcher.live_meeting(&thread_id).await?;
+            // A channel's anchor can be the actual call-start event, or an
+            // earlier scheduled post. Only the former dates the live session.
+            if let Some(post) = meeting.message_id.as_ref().filter(|id| *id != "0")
+                && (meeting.subject.is_none() || meeting.started_at.is_none())
+                && let Ok(posts) = store.messages_by_id(&thread_id, std::slice::from_ref(post))
+                && let Some(record) = posts.get(post).filter(|record| !record.deleted)
+            {
+                if meeting.subject.is_none() {
+                    meeting.subject = record.subject.clone().filter(|s| !s.trim().is_empty());
+                }
+                if teams_core::call_event(record)
+                    .is_some_and(|event| event.phase == teams_core::CallPhase::Started)
+                {
+                    meeting
+                        .started_at
+                        .get_or_insert(record.created_at.timestamp());
+                }
+            }
+            Some(meeting)
+        });
         let conversation_id = conversation_id.to_owned();
         cx.spawn(async move |this, cx| {
             let meeting = receiver.await.ok().flatten();
@@ -1934,7 +1977,20 @@ impl AppState {
     ) {
         self.live_refreshing.remove(&conversation_id);
         let changed = match meeting {
-            Some(meeting) => {
+            Some(mut meeting) => {
+                // A refresh must not restart the clock when the server omits startTime.
+                if meeting.started_at.is_none() {
+                    meeting.started_at = self
+                        .live_meetings
+                        .get(&conversation_id)
+                        .filter(|old| {
+                            old.message_id == meeting.message_id
+                                && old.conversation_url == meeting.conversation_url
+                                && old.is_running(now_unix())
+                        })
+                        .and_then(|old| old.started_at)
+                        .or_else(|| Some(now_unix()));
+                }
                 self.live_meetings
                     .insert(conversation_id.clone(), meeting.clone())
                     != Some(meeting)
@@ -3902,9 +3958,55 @@ mod tests {
     }
 
     #[gpui_kit::test]
+    fn a_live_channel_without_an_invite_opens_the_banner_post_in_prejoin(cx: &mut TestAppContext) {
+        let app = app_with_chats(cx);
+        cx.update(|cx| {
+            app.update(cx, |state, cx| {
+                state.mode.demo = true;
+                state.sidebar.teams.push(store::SidebarTeam {
+                    team: store::TeamRecord {
+                        id: "team".into(),
+                        name: "Design".into(),
+                    },
+                    channels: vec![store::ChannelRecord {
+                        id: "demo-channel-1-1".into(),
+                        team_id: "team".into(),
+                        name: "General".into(),
+                        membership_type: None,
+                        last_message_at: None,
+                        unread: false,
+                    }],
+                    hidden: false,
+                    rights: Default::default(),
+                    hidden_channel_ids: vec![],
+                    notifications: Default::default(),
+                    mentions: Default::default(),
+                });
+                state.demo_live_meetings();
+                let (meeting, title) = state.meeting_banner().unwrap();
+                assert_eq!(title, "Release 42 rollout");
+                let id = meeting.thread_id.clone();
+                state.join_meeting_call(&id, cx);
+                let pending = state.prejoin.as_ref().unwrap();
+                assert_eq!(pending.join.target.message_id.as_deref(), Some("t3"));
+                assert_eq!(pending.join.target.thread_id, id);
+                let pending_id = pending.id;
+                assert!(state.meeting_banner().is_none());
+                state.cancel_prejoin(pending_id, cx);
+                assert!(state.meeting_banner().is_some());
+                state.apply_live_meeting(id, None, cx);
+                assert!(state.meeting_banner().is_none());
+            })
+        });
+    }
+
+    #[gpui_kit::test]
     fn a_live_meeting_shows_until_it_ends(cx: &mut TestAppContext) {
         let app = app_with_chats(cx);
         let meeting = calling::meeting::LiveMeeting {
+            subject: None,
+            started_at: None,
+            attendance: Default::default(),
             thread_id: "19:meeting@thread.v2".into(),
             message_id: None,
             conversation_url: None,
