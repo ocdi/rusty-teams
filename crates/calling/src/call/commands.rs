@@ -245,9 +245,10 @@ pub(super) async fn on_command(
         Some(
             CallCommand::SelectInput(_)
             | CallCommand::SelectOutput(_)
-            | CallCommand::SetMicSettings(_),
+            | CallCommand::SetMicSettings(_)
+            | CallCommand::SetShareSound(_),
         ) if s.is_meeting && s.local_hold => {
-            // Queued picker changes must not reconfigure the other meeting's ADM.
+            // Queued device or share-sound changes must not reconfigure the active meeting's ADM.
             control.send(CallUpdate::Notice(ON_HOLD_NOTICE.into()));
         }
         Some(CallCommand::Mute(mute)) if s.is_meeting && s.local_hold && !mute.target(s.muted) => {
