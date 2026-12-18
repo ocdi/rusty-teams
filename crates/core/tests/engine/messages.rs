@@ -911,7 +911,7 @@ async fn channel_mentions_restore_known_names_only_for_confirmed_member_ids() {
 }
 
 #[tokio::test]
-async fn opening_a_channel_warms_both_mention_sources_before_typing() {
+async fn channel_mention_prefetch_warms_both_sources_before_typing() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;
     *fake.channel_roster.lock().unwrap() = Some(vec![

@@ -460,6 +460,9 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
+        if matches!(event, InputEvent::Focus) {
+            self.prefetch_mentions(cx);
+        }
         if matches!(event, InputEvent::Change) {
             self.on_change(window, cx);
             self.update_emoji(cx);
