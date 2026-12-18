@@ -871,6 +871,46 @@ async fn channel_mentions_use_team_cards_and_the_exact_thread_when_graph_needs_l
 }
 
 #[tokio::test]
+async fn channel_mentions_use_the_parent_roster_only_for_standard_channels() {
+    let mut fake = Fake::default();
+    fake.missing_mention_scopes = true;
+    let fake = Arc::new(fake);
+    let engine = channel_engine(&fake).await;
+    for kind in ["standard", "shared", "private", "unknown"] {
+        let mut channel = engine.store().channel(CHANNEL).unwrap().unwrap();
+        channel.id = kind.into();
+        channel.membership_type = (kind != "unknown").then(|| kind.to_owned());
+        engine.store().upsert_channels(&[channel]).unwrap();
+        let found = engine.mention_candidates(kind, "artist", 8).await.unwrap();
+        assert!(
+            found
+                .iter()
+                .any(|entry| entry.to_mention() == MentionInput::user("quiet", "Ada Artist"))
+        );
+    }
+    let calls = fake.calls();
+    let rosters: Vec<_> = calls
+        .iter()
+        .filter_map(|call| call.strip_prefix("full roster "))
+        .collect();
+    assert_eq!(rosters, [CHANNEL, "shared", "private", "unknown"]);
+}
+
+#[tokio::test]
+async fn channel_mentions_restore_known_names_only_for_confirmed_member_ids() {
+    let fake = Arc::new(Fake::default());
+    let engine = channel_engine(&fake).await;
+    engine.fetch_newer(CHANNEL).await.unwrap();
+    *fake.channel_roster.lock().unwrap() = Some(vec![
+        serde_json::from_value(json!({"userId":"user-ada","displayName":null})).unwrap(),
+        serde_json::from_value(json!({"userId":"quiet","displayName":"Other Member"})).unwrap(),
+    ]);
+    let found = engine.mention_candidates(CHANNEL, "ada", 8).await.unwrap();
+    assert!(matches!(found.as_slice(), [MentionCandidate::Person(p)] if p.user_id == "user-ada"));
+    assert!(!fake.calls().iter().any(|call| call.starts_with("search ")));
+}
+
+#[tokio::test]
 async fn channel_mentions_find_tags_and_quiet_members_without_searching_the_directory() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;

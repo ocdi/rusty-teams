@@ -157,8 +157,10 @@ pub fn channel_members(team_id: &str, channel_id: &str) -> String {
 }
 
 pub fn channel_member_list(team_id: &str, channel_id: &str) -> String {
+    // Shared channels also admit people through other teams. Graph's
+    // allMembers supports every channel type and supplies its own nextLink.
     format!(
-        "{GRAPH}/v1.0/teams/{}/channels/{}/members?$top=999",
+        "{GRAPH}/v1.0/teams/{}/channels/{}/allMembers",
         segment(team_id),
         segment(channel_id)
     )

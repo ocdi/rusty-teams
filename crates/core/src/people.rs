@@ -292,13 +292,43 @@ impl<R: Remote> SyncEngine<R> {
             lookup(&self.mention_cache.channels, channel, async {
                 let members = match self.remote.channel_members(team, channel).await {
                     Err(error) if missing_graph_scope(&error) => {
-                        // Use this exact thread, including in private and shared channels.
-                        self.remote.channel_roster(channel).await?
+                        // Standard threads may list only subscribers. Only a known
+                        // standard channel inherits the full parent team roster.
+                        let standard = self.store.channel(channel)?.is_some_and(|record| {
+                            record
+                                .membership_type
+                                .as_deref()
+                                .is_some_and(|kind| kind.eq_ignore_ascii_case("standard"))
+                        });
+                        let parent = if standard {
+                            self.store.team_thread_id(team)?
+                        } else {
+                            None
+                        };
+                        if let Some(parent) = parent.filter(|id| id != channel)
+                            && let Ok(members) = self.remote.channel_roster(&parent).await
+                            && !members.is_empty()
+                        {
+                            members
+                        } else {
+                            self.remote.channel_roster(channel).await?
+                        }
                     }
                     result => result?,
                 };
                 let had_members = !members.is_empty();
-                let people: Vec<_> = members.into_iter().filter_map(channel_person).collect();
+                // A failed profile lookup needn't hide a confirmed member whose
+                // name we already know from another conversation.
+                let unnamed: Vec<_> = members
+                    .iter()
+                    .filter(|member| !has_member_name(member))
+                    .filter_map(|member| member.user_id.clone())
+                    .collect();
+                let names = self.store.display_names(&unnamed).unwrap_or_default();
+                let people: Vec<_> = members
+                    .into_iter()
+                    .filter_map(|member| channel_person(member, &names))
+                    .collect();
                 if had_members && people.is_empty() {
                     return Err(Error::Unsupported("channel roster without names"));
                 }
@@ -443,7 +473,20 @@ impl<R: Remote> SyncEngine<R> {
     }
 }
 
-fn channel_person(member: graph::Member) -> Option<MentionCandidate> {
+fn has_member_name(member: &graph::Member) -> bool {
+    member
+        .display_name
+        .as_deref()
+        .is_some_and(|name| !matches!(name.trim(), "" | "?" | store::UNKNOWN_USER_NAME))
+}
+
+fn channel_person(
+    mut member: graph::Member,
+    names: &HashMap<String, String>,
+) -> Option<MentionCandidate> {
+    if !has_member_name(&member) {
+        member.display_name = names.get(member.user_id.as_ref()?).cloned();
+    }
     Some(MentionCandidate::Person(PersonCandidate {
         user_id: member.user_id?,
         display_name: member.display_name.filter(|name| !name.trim().is_empty())?,
