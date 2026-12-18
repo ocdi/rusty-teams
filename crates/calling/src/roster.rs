@@ -268,6 +268,12 @@ impl Roster {
             .is_some_and(|(seq, floor)| seq < floor)
     }
 
+    pub(crate) fn advances_snapshot(&self, snapshot: &Value) -> bool {
+        snapshot["sequenceNumber"]
+            .as_u64()
+            .is_some_and(|seq| self.snapshot_sequence.is_none_or(|floor| seq > floor))
+    }
+
     fn apply_full(&mut self, snapshot: &Value, infer_active: bool) -> bool {
         if self.stale_snapshot(snapshot) {
             return false;
