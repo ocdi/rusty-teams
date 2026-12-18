@@ -1,6 +1,6 @@
 # Rusty Teams fork status
 
-**2026-12-18 · 3 open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the fixes below through [33b536a9](https://github.com/ocdi/rusty-teams/commit/33b536a9). Its last shared commit with [upstream](https://github.com/danieldaeschle/rusty-teams) is [63d74e40](https://github.com/danieldaeschle/rusty-teams/commit/63d74e40).
+**2026-12-18 · 3 open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the fixes below through [2089f4d7](https://github.com/ocdi/rusty-teams/commit/2089f4d7). Its last shared commit with [upstream](https://github.com/danieldaeschle/rusty-teams) is [63d74e40](https://github.com/danieldaeschle/rusty-teams/commit/63d74e40).
 
 Use `main` to run the combined client. Use the linked **isolated branch** to test or update one upstream PR. Its commit IDs can differ from `main` because fixes are integrated separately. [Live upstream PR list](https://github.com/danieldaeschle/rusty-teams/pulls?q=is%3Apr+author%3Aocdi).
 
@@ -20,6 +20,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
+| Play animated custom emoji in messages, reactions, the composer, pickers and Activity. Pause for reduced motion or inactive windows. | — | No PR · follow-up to [#638](https://github.com/danieldaeschle/rusty-teams/pull/638) | [GIF playback](https://github.com/ocdi/rusty-teams/commit/2089f4d7) |
 | Channel suggestions include team tags and eligible people, including inherited shared-channel members. Use Graph first, then paged Teams membership and tag cards when scopes are missing. Recover known names by member ID and keep unrelated directory users out. | — | No PR | [Initial picker](https://github.com/ocdi/rusty-teams/commit/879321cb) · [Membership fixes](https://github.com/ocdi/rusty-teams/commit/c78fc65c) |
 | Prefetch tags and members when the channel post or reply editor gains focus. Share pending requests, cache successes for five minutes, retry failures after 15 seconds and keep the 150 ms typing delay. | — | No PR | [Focus trigger](https://github.com/ocdi/rusty-teams/commit/ba7d9455) |
 | Backspace shortens a person mention to their first name, then removes it. Undo/Redo retain the target, including after images. | `fix/mention-backspace` · local only, initial change | No PR | [Shortening](https://github.com/ocdi/rusty-teams/commit/ce10adb0) · [Undo/Redo](https://github.com/ocdi/rusty-teams/commit/2b4f2138) |
