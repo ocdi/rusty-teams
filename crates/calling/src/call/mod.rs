@@ -597,7 +597,7 @@ async fn drive(
     let mut media_probe = recovery::MediaProbe::default();
     let record_recovery = |detail: &'static str| {
         timeline.record("callback recovery", detail);
-        inner.emit(crate::engine::EngineEvent::CallbackRecovery(detail));
+        inner.record_recovery(detail);
     };
     let options = &resolved;
     loop {
