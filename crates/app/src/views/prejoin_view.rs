@@ -45,25 +45,32 @@ enum PreviewSource {
 }
 
 fn preview_source(
-    live: Option<&CallModel>,
+    live: Option<(&CallModel, Option<String>)>,
     camera: &DeviceChoice,
     preferred: Option<&[Option<String>]>,
     background: &BackgroundPick,
     quality: VideoQuality,
 ) -> PreviewSource {
-    if let Some(model) = live.filter(|model| model.camera_on) {
-        let selected = calling::camera::camera_present_or_default(&model.cameras, camera);
-        let running = model.camera_in_use();
-        if running == selected || model.camera == *camera {
-            // The self-view is already processed. In particular, it cannot show
-            // what removing a mask would look like without changing the broadcast.
-            return if model.background == *background {
-                PreviewSource::LiveCall
+    if let Some((model, capture_key)) = live.filter(|(model, _)| model.camera_on) {
+        let shared = if model.background == *background {
+            PreviewSource::LiveCall
+        } else {
+            // The self-view already has the live background applied.
+            PreviewSource::InUse
+        };
+        let Some(running) = capture_key.map(DeviceChoice::Device) else {
+            // Until capture resolves, a later preference cannot identify it.
+            return if model.camera == *camera {
+                shared
             } else {
                 PreviewSource::InUse
             };
+        };
+        if running == *camera {
+            return shared;
         }
-        if running == DeviceChoice::SystemDefault || selected == DeviceChoice::SystemDefault {
+        let selected = calling::camera::camera_present_or_default(&model.cameras, camera);
+        if selected == DeviceChoice::SystemDefault {
             // Use the live list: a busy camera can disappear from a second enumeration.
             let keys: Vec<_> = model
                 .cameras
@@ -76,9 +83,13 @@ fn preview_source(
                 return PreviewSource::InUse;
             };
             let default = DeviceChoice::Device(keys[position].clone());
-            if running == default || selected == default {
-                return PreviewSource::InUse;
+            if running == default {
+                return shared;
             }
+        } else if calling::camera::migrated_camera_choice(&selected, &model.cameras).as_ref()
+            == Some(&running)
+        {
+            return shared;
         }
     }
     PreviewSource::Capture(camera.clone(), quality)
@@ -304,7 +315,10 @@ impl PrejoinView {
             PreviewSource::InUse
         } else {
             preview_source(
-                state.call.as_ref().map(|call| &call.model),
+                state
+                    .call
+                    .as_ref()
+                    .map(|call| (&call.model, call.video.camera_key())),
                 &self.camera,
                 self.preferred_camera_ids.as_deref(),
                 background,
@@ -848,7 +862,7 @@ mod tests {
         let source =
             |model: &CallModel, camera: &DeviceChoice, preferred: Option<&[Option<String>]>| {
                 preview_source(
-                    Some(model),
+                    Some((model, Some("preferred".into()))),
                     camera,
                     preferred,
                     &BackgroundPick::Blur,
@@ -869,11 +883,45 @@ mod tests {
     }
 
     #[test]
+    fn a_preference_change_does_not_move_the_running_default_camera() {
+        let mut model = CallModel::meeting("Standup", false);
+        model.camera_on = true;
+        model.cameras = ["a", "b"]
+            .map(|key| CameraDevice {
+                key: key.into(),
+                name: key.into(),
+            })
+            .to_vec();
+        let source = |camera: &DeviceChoice, background| {
+            preview_source(
+                Some((&model, Some("a".into()))),
+                camera,
+                Some(&[Some("b".into())]),
+                &background,
+                VideoQuality::Auto,
+            )
+        };
+        let a = DeviceChoice::Device("a".into());
+        assert_eq!(source(&a, BackgroundPick::None), PreviewSource::LiveCall);
+        assert_eq!(source(&a, BackgroundPick::Blur), PreviewSource::InUse);
+        assert_eq!(
+            source(&DeviceChoice::SystemDefault, BackgroundPick::None),
+            PreviewSource::Capture(DeviceChoice::SystemDefault, VideoQuality::Auto)
+        );
+    }
+
+    #[test]
     fn a_shared_camera_never_previews_a_different_mask_in_either_direction() {
         let mut model = CallModel::meeting("Standup", false);
         model.camera_on = true;
         let source = |model: &CallModel, pick| {
-            preview_source(Some(model), &model.camera, None, &pick, VideoQuality::Auto)
+            preview_source(
+                Some((model, None)),
+                &model.camera,
+                None,
+                &pick,
+                VideoQuality::Auto,
+            )
         };
         assert_eq!(source(&model, BackgroundPick::Blur), PreviewSource::InUse);
         model.background = BackgroundPick::Blur;
