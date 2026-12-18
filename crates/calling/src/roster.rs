@@ -352,7 +352,7 @@ impl Roster {
 
     /// Mute, lobby and stream directions per member for the call report: own entry
     /// first, the others by position. No names, MRIs or source ids. With more than
-    /// `DIAGNOSTIC_PEERS` peers only the own entry and the peer count are written.
+    /// `DIAGNOSTIC_PEERS` peers only the own entry and aggregate counts are written.
     pub fn diagnostic_summary(&self, own_mri: &str) -> String {
         let peers = self
             .members
@@ -360,6 +360,7 @@ impl Roster {
             .filter(|member| member.mri != own_mri)
             .count();
         let detailed = peers <= DIAGNOSTIC_PEERS;
+        let mut muted_peers = 0;
         let mut parts: Vec<String> = Vec::new();
         let mut position = 0;
         for member in &self.members {
@@ -370,6 +371,7 @@ impl Roster {
                 position += 1;
                 format!("peer {position}")
             } else {
+                muted_peers += usize::from(member.muted);
                 continue;
             };
             // Stream summaries read "<type> source <id> <direction> request <id>".
@@ -396,7 +398,7 @@ impl Roster {
             }
         }
         if !detailed {
-            parts.push(format!("{peers} peers"));
+            parts.push(format!("{peers} peers, {muted_peers} muted"));
         }
         parts.join("; ")
     }
@@ -1062,7 +1064,7 @@ mod tests {
         let summary = roster_with_peers(300, false).diagnostic_summary("8:orgid:me");
         assert_eq!(
             summary,
-            "self: role=- muted=false server_muted=false lobby=false streams=[audio ?, video ?]; 300 peers"
+            "self: role=- muted=false server_muted=false lobby=false streams=[audio ?, video ?]; 300 peers, 0 muted"
         );
     }
 
@@ -1076,11 +1078,27 @@ mod tests {
     }
 
     #[test]
-    fn four_peers_give_only_the_count() {
-        let summary = roster_with_peers(4, false).diagnostic_summary("8:orgid:me");
-        assert!(summary.starts_with("self: "), "{summary}");
+    fn a_remote_mute_changes_the_large_meeting_report_without_identifying_the_peer() {
+        let mut roster = roster_with_peers(4, false);
+        let mut report = RosterReport::default();
+        let own = "8:orgid:me";
+        roster.apply(&delta(
+            json!({own: participant("Me", 2, ACTIVE, true, 201)}),
+        ));
+        assert!(
+            report
+                .line(&roster, own)
+                .unwrap()
+                .ends_with("4 peers, 0 muted")
+        );
+        roster.apply(&delta(
+            json!({"8:orgid:p1": participant("Peer", 2, ACTIVE, true, 1010)}),
+        ));
+        let summary = report.line(&roster, own).unwrap();
+        assert!(!summary.contains("orgid") && !summary.contains("Peer"));
         assert_eq!(summary.matches("peer ").count(), 0, "{summary}");
-        assert!(summary.ends_with("; 4 peers"), "{summary}");
+        assert!(summary.ends_with("; 4 peers, 1 muted"), "{summary}");
+        assert!(report.line(&roster, own).is_none());
     }
 
     #[test]
