@@ -22,7 +22,7 @@ impl MeetingBanner {
         // Prejoin opens and closes with a state notification, without a call event.
         let subscription = cx.observe(&state, |this, state, cx| {
             let state = state.read(cx);
-            if this.tick.is_some() || (!state.live_meetings.is_empty() && state.call.is_none()) {
+            if this.tick.is_some() || !state.live_meetings.is_empty() {
                 cx.notify();
             }
         });
@@ -43,6 +43,7 @@ impl Render for MeetingBanner {
         };
         let thread = meeting.thread_id.clone();
         let post = meeting.message_id.clone();
+        let active = state.call.as_ref().map(|call| call.id);
         let roster = &meeting.attendance;
         let shown = roster.people.len().min(roster.count).min(2);
         let mut faces = h_flex().flex_none();
@@ -127,12 +128,17 @@ impl Render for MeetingBanner {
                     )
                     .rounded(px(4.))
                     .h(px(25.))
-                    .label(tr("common.join"))
+                    .label(tr(if active.is_some() {
+                        "tray.back_to_meeting"
+                    } else {
+                        "common.join"
+                    }))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.state.update(cx, |state, cx| {
-                            if state
-                                .running_meeting(&thread)
-                                .is_some_and(|live| live.message_id == post)
+                            if state.call.as_ref().map(|call| call.id) == active
+                                && state
+                                    .running_meeting(&thread)
+                                    .is_some_and(|live| live.message_id == post)
                             {
                                 state.join_meeting_call(&thread, cx);
                             }

@@ -355,12 +355,30 @@ fn reminder_source_events<'a>(
 
 impl AppState {
     pub fn meeting_banner(&self) -> Option<(&calling::meeting::LiveMeeting, String)> {
-        if self.mode.read_only
-            || self.call.is_some()
-            || self.prejoin.is_some()
-            || self.live_meetings.is_empty()
-        {
+        if self.mode.read_only || self.prejoin.is_some() || self.live_meetings.is_empty() {
             return None;
+        }
+        if let Some(call) = &self.call {
+            if !call.model.is_live() || call.model.lobby {
+                return None;
+            }
+            let thread = call
+                .meeting_target
+                .as_ref()
+                .map(|target| &target.thread_id)
+                .or(call.conversation_id.as_ref())?;
+            let meeting = self.running_meeting(thread)?;
+            return self
+                .current_meeting_matches(thread, meeting.message_id.as_deref())
+                .then(|| {
+                    (
+                        meeting,
+                        meeting
+                            .subject
+                            .clone()
+                            .unwrap_or_else(|| call.model.title.clone()),
+                    )
+                });
         }
         // Meet now in a channel doesn't require a calendar invitation.
         let selected = self

@@ -80,6 +80,7 @@ pub struct ShareGeometry {
 pub enum TrayCommand {
     Toggle,
     Open,
+    BackToMeeting,
     SetStatus(chatsvc::ForcedKind),
     SetStatusDuration(crate::status_choice::StatusDuration),
     ResetStatus,
@@ -92,6 +93,7 @@ pub struct TrayPresence {
     pub title: String,
     pub forced: Option<chatsvc::ForcedKind>,
     pub mention: bool,
+    pub in_meeting: bool,
 }
 
 impl TrayPresence {
@@ -99,11 +101,13 @@ impl TrayPresence {
         title: impl Into<String>,
         forced: Option<chatsvc::ForcedKind>,
         mention: bool,
+        in_meeting: bool,
     ) -> Self {
         Self {
             title: title.into(),
             forced,
             mention,
+            in_meeting,
         }
     }
 }

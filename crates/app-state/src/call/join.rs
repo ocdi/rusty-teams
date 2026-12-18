@@ -110,6 +110,10 @@ impl AppState {
 
     /// Teams offers Join in every meeting chat; without a running call the meeting starts from its join link.
     pub fn join_chat_meeting(&mut self, chat_id: &str, cx: &mut Context<Self>) {
+        if self.running_meeting(chat_id).is_none() && self.current_meeting_matches(chat_id, None) {
+            self.focus_current_meeting(cx);
+            return;
+        }
         if self.running_meeting(chat_id).is_some() || self.mode.demo {
             self.join_meeting_call(chat_id, cx);
             return;

@@ -351,6 +351,12 @@ impl AppState {
     }
 
     pub fn join_meeting_call(&mut self, conversation_id: &str, cx: &mut Context<Self>) {
+        if let Some(meeting) = self.running_meeting(conversation_id)
+            && self.current_meeting_matches(conversation_id, meeting.message_id.as_deref())
+        {
+            self.focus_current_meeting(cx);
+            return;
+        }
         if self.call.is_some() && !self.can_join_another_meeting() {
             self.show_call(true, cx);
             return;

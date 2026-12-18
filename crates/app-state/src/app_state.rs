@@ -110,6 +110,7 @@ pub enum AppEvent {
     Settings(crate::settings_section::SettingsSection),
     Profile,
     Call,
+    FocusMeeting(u64),
     Ring,
     LiveMeeting,
     MissedCall(MissedCall),

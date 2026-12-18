@@ -201,7 +201,7 @@ impl NotificationCenter {
         let mut settings = settings::load(&app.read(cx).store);
         settings.account = app.read(cx).account_chat_settings().notifications;
         let app_icon = active_appearance::current(cx).app_icon;
-        let initial_presence = tray_presence_from(&app.read(cx), false);
+        let initial_presence = tray_presence_from(app.read(cx), app.read(cx), false);
         let (waker, mut wakes) = wake::channel();
         single_instance::wake_on_command(waker.clone());
         let tray = if app.read(cx).mode.demo || !settings.show_in_tray {
@@ -548,7 +548,7 @@ impl NotificationCenter {
     pub fn follow_call(&mut self, state: &Entity<AppState>, cx: &mut Context<Self>) {
         if self.calls != *state {
             self.calls = state.clone();
-            self.sync_call_sounds(cx);
+            self.sync_call(cx);
         }
     }
 
@@ -583,7 +583,17 @@ impl NotificationCenter {
             AppEvent::MeetingReminder if *source == self.home => self.on_meeting_reminder(cx),
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
-            AppEvent::Call if *source == self.calls => self.sync_call_sounds(cx),
+            AppEvent::Call if *source == self.calls => self.sync_call(cx),
+            AppEvent::FocusMeeting(id) if *source == self.calls => {
+                if source
+                    .read(cx)
+                    .call
+                    .as_ref()
+                    .is_some_and(|call| call.id == *id)
+                {
+                    self.raise_meeting(cx);
+                }
+            }
             _ if *source != self.app => {}
             AppEvent::Selection => self.on_selection(cx),
             AppEvent::Sidebar => self.refresh_badge(cx),
@@ -1293,8 +1303,15 @@ impl NotificationCenter {
         }
     }
 
-    fn sync_call_sounds(&mut self, cx: &Context<Self>) {
+    fn sync_call(&mut self, cx: &Context<Self>) {
         let model = self.calls.read(cx).call.as_ref().map(|call| &call.model);
+        if self
+            .last_tray_presence
+            .as_ref()
+            .is_some_and(|last| last.in_meeting != meeting_for_tray(model))
+        {
+            self.sync_tray(cx);
+        }
         let ringback = should_ringback(model) && !self.demo_mode;
         let reconnecting =
             model.is_some_and(|model| model.is_reconnecting() && !model.lobby) && !self.demo_mode;
@@ -1905,12 +1922,26 @@ impl NotificationCenter {
         }
     }
 
+    fn raise_meeting(&self, cx: &mut Context<Self>) {
+        if let Some(windows) = crate::views::shell::call_windows(cx)
+            && windows.read(cx).app() == &self.calls
+        {
+            windows.update(cx, |windows, cx| windows.return_to_call(cx));
+        }
+    }
+
     fn poll_tray(&mut self, cx: &mut Context<Self>) {
         let commands = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for command in commands {
             match command {
                 TrayCommand::Toggle => self.toggle_main_window(cx),
                 TrayCommand::Open => self.raise_main_window(cx),
+                TrayCommand::BackToMeeting => {
+                    // The meeting may have ended while the native menu was open.
+                    if meeting_for_tray(self.calls.read(cx).call.as_ref().map(|call| &call.model)) {
+                        self.raise_meeting(cx);
+                    }
+                }
                 TrayCommand::SetStatus(kind) => {
                     let forced = ForcedAvailability {
                         kind,
@@ -2036,7 +2067,11 @@ impl NotificationCenter {
             self.tray = None;
             self.last_tray_presence = None;
         } else if self.tray.is_none() && !self.demo_mode {
-            let presence = tray_presence_from(self.app.read(cx), !self.unread_mentions.is_empty());
+            let presence = tray_presence_from(
+                self.app.read(cx),
+                self.calls.read(cx),
+                !self.unread_mentions.is_empty(),
+            );
             self.tray = Tray::new(presence, self.app_icon.png(), self.waker.clone());
             self.last_tray_presence = None;
         }
@@ -2052,7 +2087,11 @@ impl NotificationCenter {
         let Some(tray) = &self.tray else {
             return;
         };
-        let presence = tray_presence_from(self.app.read(cx), !self.unread_mentions.is_empty());
+        let presence = tray_presence_from(
+            self.app.read(cx),
+            self.calls.read(cx),
+            !self.unread_mentions.is_empty(),
+        );
         if self.last_tray_presence.as_ref() == Some(&presence) {
             return;
         }
@@ -2534,7 +2573,13 @@ fn own_do_not_disturb(state: &AppState) -> bool {
     own_presence(state) == PresenceKind::DoNotDisturb
 }
 
-fn tray_presence_from(state: &AppState, mention: bool) -> TrayPresence {
+fn meeting_for_tray(model: Option<&crate::call::CallModel>) -> bool {
+    model.is_some_and(|call| {
+        call.kind == crate::call::CallKind::Meeting && call.is_live() && !call.lobby
+    })
+}
+
+fn tray_presence_from(state: &AppState, calls: &AppState, mention: bool) -> TrayPresence {
     let summary = own_status::state_summary(&state.own_status, own_presence(state), &Local::now());
     let title = match &summary.until {
         Some(until) => format!("{} {until}", summary.label),
@@ -2544,6 +2589,7 @@ fn tray_presence_from(state: &AppState, mention: bool) -> TrayPresence {
         title,
         state.own_status.forced.map(|forced| forced.kind),
         mention,
+        meeting_for_tray(calls.call.as_ref().map(|call| &call.model)),
     )
 }
 
@@ -2788,6 +2834,33 @@ mod tests {
 
     use super::{Slot, WorkArea, popup_options, preview_lines, unread_conversation_ids};
     use store::Sidebar;
+
+    #[test]
+    fn tray_only_returns_to_a_joined_meeting_even_during_recovery() {
+        use super::meeting_for_tray;
+        use crate::call::CallModel;
+        use calling::{CallState, EndReason};
+
+        let since = std::time::Instant::now();
+        assert!(!meeting_for_tray(None));
+        let mut direct = CallModel::incoming("Demo", "8:orgid:demo", "Demo");
+        direct.state = CallState::Connected { since };
+        assert!(!meeting_for_tray(Some(&direct)));
+        let mut meeting = CallModel::meeting("Standup", false);
+        meeting.state = CallState::Connecting;
+        assert!(!meeting_for_tray(Some(&meeting)));
+        meeting.state = CallState::Connected { since };
+        meeting.lobby = true;
+        assert!(!meeting_for_tray(Some(&meeting)));
+        meeting.lobby = false;
+        assert!(meeting_for_tray(Some(&meeting)));
+        meeting.state = CallState::Reconnecting { since };
+        assert!(meeting_for_tray(Some(&meeting)));
+        meeting.state = CallState::Ended {
+            reason: EndReason::Dropped,
+        };
+        assert!(!meeting_for_tray(Some(&meeting)));
+    }
 
     #[test]
     fn toast_windows_ask_for_a_transparent_background() {

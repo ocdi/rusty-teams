@@ -18,6 +18,13 @@ then a matching calendar occurrence. Keep the channel post ID through Join.
 Use participant details only when provided by live state. Open prejoin only
 on Join.
 
+For a meeting already joined, show **Back to meeting** in the tray and
+on its matching banner. Join on the same meeting also raises its window,
+even if it is already visible behind another window. Compare both the
+thread and post so a different channel meeting still opens prejoin.
+The tray follows the organization hosting the call, including during a
+reconnect. A live invitation or a lobby alone does not add the tray item.
+
 ## Consequences
 
 The banner can show fewer faces than prejoin. If neither live state nor the

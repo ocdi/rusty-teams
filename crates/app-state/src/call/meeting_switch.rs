@@ -5,7 +5,7 @@ use super::actions::drop_stopped_media;
 use super::consult::send_to;
 use super::prejoin::{ConfirmedJoin, JoinOptions};
 use super::{ActiveCall, CallKind};
-use crate::app_state::AppState;
+use crate::app_state::{AppEvent, AppState};
 
 /// The destination must not open its microphone until the current media loop
 /// has acknowledged the hold. There is at most one switch in flight.
@@ -33,14 +33,29 @@ impl AppState {
 
     pub(super) fn can_join_target(&self, target: &MeetingTarget) -> bool {
         self.can_join_another_meeting()
-            && self.call.as_ref().is_some_and(|call| {
-                let Some(current) = &call.meeting_target else {
-                    return call.conversation_id.as_ref() != Some(&target.thread_id);
-                };
-                current.thread_id != target.thread_id
-                    || current.message_id.as_deref().unwrap_or("0")
-                        != target.message_id.as_deref().unwrap_or("0")
-            })
+            && !self.current_meeting_matches(&target.thread_id, target.message_id.as_deref())
+    }
+
+    pub(super) fn current_meeting_matches(&self, thread: &str, post: Option<&str>) -> bool {
+        self.call.as_ref().is_some_and(|call| {
+            if call.model.kind != CallKind::Meeting {
+                return false;
+            }
+            let Some(current) = &call.meeting_target else {
+                return call.conversation_id.as_deref() == Some(thread);
+            };
+            current.thread_id == thread
+                && current.message_id.as_deref().unwrap_or("0") == post.unwrap_or("0")
+        })
+    }
+
+    /// A visible meeting can still be behind another window. Request native
+    /// activation even if the model already thinks the stage is visible.
+    pub(super) fn focus_current_meeting(&mut self, cx: &mut Context<Self>) {
+        if let Some(call) = &self.call {
+            cx.emit(AppEvent::FocusMeeting(call.id));
+            self.show_call(true, cx);
+        }
     }
 
     pub(super) fn hold_for_meeting(
@@ -195,6 +210,37 @@ mod tests {
             while control.try_recv_command().is_some() {}
         });
         (app, control)
+    }
+
+    #[gpui_kit::test]
+    fn join_focuses_the_current_meeting_but_another_post_opens_prejoin(cx: &mut TestAppContext) {
+        let (app, mut control) = in_meeting(cx);
+        let focused = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+        let received = focused.clone();
+        let _subscription = cx.update(|cx| {
+            cx.subscribe(&app, move |_, event: &AppEvent, _| {
+                if let AppEvent::FocusMeeting(id) = event {
+                    received.borrow_mut().push(*id);
+                }
+            })
+        });
+        app.update(cx, |state, cx| {
+            let thread = "demo-chat-meeting-standup";
+            state.show_call(false, cx);
+            state.join_chat_meeting(thread, cx);
+            assert!(state.call.as_ref().unwrap().viewing);
+            // A second click must raise the stage even when it is not minimized.
+            let (meeting, _) = state.meeting_banner().unwrap();
+            assert_eq!(meeting.thread_id, thread);
+            state.join_meeting_call(thread, cx);
+            assert!(state.prejoin.is_none());
+            state.live_meetings.get_mut(thread).unwrap().message_id = Some("other-post".into());
+            assert!(state.meeting_banner().is_none());
+            state.join_meeting_call(thread, cx);
+            assert!(state.prejoin.as_ref().unwrap().separate_window);
+        });
+        assert_eq!(*focused.borrow(), [1, 1]);
+        assert_eq!(control.try_recv_command(), None);
     }
 
     #[gpui_kit::test]

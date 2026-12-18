@@ -182,7 +182,11 @@ impl AppState {
             );
             return;
         }
-        if self.call.is_some() && !self.can_join_target(&join.target) {
+        if self.current_meeting_matches(&join.target.thread_id, join.target.message_id.as_deref()) {
+            self.focus_current_meeting(cx);
+            return;
+        }
+        if self.call.is_some() && !self.can_join_another_meeting() {
             self.show_call(true, cx);
             return;
         }

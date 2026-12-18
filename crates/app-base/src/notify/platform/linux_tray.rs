@@ -29,6 +29,7 @@ const SYMBOLIC_GLYPHS: [&str; 2] = [
 #[derive(Clone)]
 struct Labels {
     open: String,
+    meeting: String,
     notifications: String,
     quit: String,
     duration: String,
@@ -40,6 +41,7 @@ impl Labels {
         let tr = crate::ui_locale::tr;
         Labels {
             open: tr("tray.open"),
+            meeting: tr("tray.back_to_meeting"),
             notifications: tr("tray.notifications"),
             quit: tr("tray.quit"),
             duration: tray_status::duration_menu_label(),
@@ -56,6 +58,7 @@ struct Item {
     title: String,
     forced: Option<ForcedKind>,
     mention: bool,
+    in_meeting: bool,
     plain: Vec<Icon>,
     dotted: Vec<Icon>,
     /// The host gets the name of a symbolic glyph. False when the glyphs could not be written
@@ -171,7 +174,7 @@ impl ksni::Tray for Item {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        vec![
+        let mut menu = vec![
             StandardItem {
                 label: menu_label(&self.labels.open),
                 activate: Box::new(|item: &mut Self| item.send(TrayCommand::Open)),
@@ -194,7 +197,19 @@ impl ksni::Tray for Item {
                 ..Default::default()
             }
             .into(),
-        ]
+        ];
+        if self.in_meeting {
+            menu.insert(
+                1,
+                StandardItem {
+                    label: menu_label(&self.labels.meeting),
+                    activate: Box::new(|item: &mut Self| item.send(TrayCommand::BackToMeeting)),
+                    ..Default::default()
+                }
+                .into(),
+            );
+        }
+        menu
     }
 }
 
@@ -216,6 +231,7 @@ impl Tray {
             title: presence.title,
             forced: presence.forced,
             mention: presence.mention,
+            in_meeting: presence.in_meeting,
             plain,
             dotted,
             symbolic: is_default_icon(icon_png) && install_symbolic_icons(),
@@ -268,6 +284,7 @@ impl Tray {
             item.title = presence.title;
             item.forced = presence.forced;
             item.mention = presence.mention;
+            item.in_meeting = presence.in_meeting;
         });
     }
 }
@@ -397,10 +414,30 @@ mod tests {
             title: String::new(),
             forced: None,
             mention,
+            in_meeting: false,
             plain: Vec::new(),
             dotted: Vec::new(),
             symbolic,
         }
+    }
+
+    #[test]
+    fn the_meeting_menu_item_appears_after_open_and_sends_its_own_command() {
+        use ksni::Tray as _;
+
+        let mut tray = item(false, false);
+        let (sender, receiver) = channel();
+        tray.commands = sender;
+        assert!(matches!(tray.menu()[1], MenuItem::Separator));
+        tray.in_meeting = true;
+        let MenuItem::Standard(meeting) = tray.menu().remove(1) else {
+            panic!("missing meeting command");
+        };
+        assert_eq!(meeting.label, menu_label(&tray.labels.meeting));
+        (meeting.activate)(&mut tray);
+        assert_eq!(receiver.try_recv(), Ok(TrayCommand::BackToMeeting));
+        tray.in_meeting = false;
+        assert!(matches!(tray.menu()[1], MenuItem::Separator));
     }
 
     #[test]
@@ -458,6 +495,7 @@ mod tests {
             title: "Available".into(),
             forced: Some(ForcedKind::Busy),
             mention: false,
+            in_meeting: false,
             plain: Vec::new(),
             dotted: Vec::new(),
             symbolic: false,

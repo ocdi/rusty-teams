@@ -1231,6 +1231,7 @@ impl ConversationView {
             | AppEvent::MissedCall(_)
             | AppEvent::MeetingReminder
             | AppEvent::MeetingChime
+            | AppEvent::FocusMeeting(_)
             | AppEvent::CallTone(_)
             | AppEvent::SoundSettings
             | AppEvent::FollowedStatus { .. }
