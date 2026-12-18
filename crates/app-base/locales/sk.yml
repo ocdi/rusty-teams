@@ -262,6 +262,8 @@ settings:
     spellcheck_download_failed: "Nepodarilo sa stiahnuť: %{languages}"
     spellcheck_downloading: "%{language} (sťahuje sa...)"
   notifications:
+    activity_links: Odkazy z aktivity, ktoré sa otvárajú bez opýtania
+    ask_again: Znova sa opýtať
     weekly_pause: "Týždenná pauza"
     pause_detail: "Pozastaviť upozornenia na tomto zariadení vo vybraných miestnych časoch."
     pause_days: "Dni, v ktorých sa pauza začína"
@@ -487,6 +489,7 @@ quit:
   always_ask: Pred ukončením sa vždy opýtať
   hang_up_and_quit: Ukončiť hovor a aplikáciu
 tray:
+  back_to_meeting: Späť na schôdzu
   open: Otvoriť
   quit: Ukončiť
   do_not_disturb: Nerušiť
@@ -726,6 +729,10 @@ calls:
     open_chat_unread: "Otvoriť chat (%{count})"
     view: "Zobraziť"
   prejoin:
+    joined_one: "Pripojila sa 1 ďalšia osoba"
+    joined_many: "Počet ďalších pripojených osôb: %{count}"
+    joined_over_99: "Pripojilo sa viac ako 99 ďalších osôb"
+    in_meeting: "Na tejto schôdzi"
     camera_off: Kamera je vypnutá
     default_device: Predvolené zariadenie
     starting_camera: Kamera sa spúšťa...
@@ -1801,7 +1808,10 @@ composer:
     style_heading_3: "Nadpis 3"
   mention:
     channel: "Kanál"
+    suggestions: "Návrhy"
     tag: "Značka"
+    tag_one: "1 osoba"
+    tag_many: "Počet osôb: %{count}"
     team: "Tím"
   plus:
     schedule_meeting: "Naplánovať schôdzu"
@@ -1901,6 +1911,16 @@ fun_picker:
   recent: Nedávno použité
   custom: Vlastné
   all_emojis: Všetky emoji
+  category:
+    smileys: Smajlíky a emócie
+    people: Ľudia a telo
+    animals: Zvieratá a príroda
+    food: Jedlo a nápoje
+    travel: Cestovanie a miesta
+    activities: Aktivity
+    objects: Predmety
+    symbols: Symboly
+    flags: Vlajky
   search_emoji: Hľadať emoji
   search_gifs: Hľadať GIF-y
   search_stickers: Hľadať nálepky
@@ -2269,6 +2289,12 @@ state:
     added_history_day: "Používateľ %{initiator} pridal %{targets} do chatu a zdieľal históriu chatu za posledný deň."
     added_history_days: "Používateľ %{initiator} pridal %{targets} do chatu a zdieľal históriu chatu za posledných %{days} dní."
 activity:
+  cannot_open: "Rusty Teams nedokáže otvoriť toto upozornenie. Nie je k dispozícii žiadny použiteľný odkaz."
+  open_app: "Otvoriť odkaz z aplikácie %{app}?"
+  open_external: "Otvoriť toto upozornenie mimo aplikácie Rusty Teams?"
+  external_detail: "Rusty Teams nedokáže zobraziť toto upozornenie. Otvoriť ho v inej aplikácii?"
+  browser_detail: "Rusty Teams nedokáže zobraziť toto upozornenie. Otvoriť ho v prehliadači?"
+  remember_app: "Vždy otvárať upozornenia z tejto aplikácie na tejto lokalite"
   a_team: "tím"
   added_you: "Používateľ %{actor} vás pridal do tímu %{team}"
   agent_proposals: "Návrhy agentov"
