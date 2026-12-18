@@ -1881,6 +1881,14 @@ impl AppState {
             return;
         }
         let conversation_id = selection.conversation_id().to_owned();
+        if let Selection::Channel(channel) = &selection
+            && let Some(engine) = self.engine.clone()
+        {
+            let channel = channel.clone();
+            drop(crate::runtime::spawn(async move {
+                engine.prefetch_channel_mentions(&channel).await;
+            }));
+        }
         self.selection = Some(selection);
         self.keep_unread = None;
         self.forward_selection = None;

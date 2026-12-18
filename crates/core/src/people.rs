@@ -279,14 +279,19 @@ impl<R: Remote> SyncEngine<R> {
         Ok(candidates)
     }
 
-    async fn channel_candidates(
+    /// Warm the same in-flight lookups used by the picker without ranking
+    /// suggestions or scanning messages until the user actually types @.
+    pub async fn prefetch_channel_mentions(&self, channel: &str) {
+        if let Ok(Some(record)) = self.store.channel(channel) {
+            self.channel_mention_sources(&record.team_id, channel).await;
+        }
+    }
+
+    async fn channel_mention_sources(
         &self,
         team: &str,
         channel: &str,
-        query: &str,
-        me: &str,
-        limit: usize,
-    ) -> Result<Vec<MentionCandidate>> {
+    ) -> (Vec<Tag>, Option<Arc<Vec<MentionCandidate>>>) {
         let (tags, roster) = tokio::join!(
             self.team_tags(team),
             lookup(&self.mention_cache.channels, channel, async {
@@ -335,6 +340,18 @@ impl<R: Remote> SyncEngine<R> {
                 Ok(people)
             })
         );
+        (tags.unwrap_or_default(), roster.ok().flatten())
+    }
+
+    async fn channel_candidates(
+        &self,
+        team: &str,
+        channel: &str,
+        query: &str,
+        me: &str,
+        limit: usize,
+    ) -> Result<Vec<MentionCandidate>> {
+        let (tags, roster) = self.channel_mention_sources(team, channel).await;
         let recent: Vec<_> = self
             .local_people(channel)?
             .into_iter()
@@ -352,11 +369,10 @@ impl<R: Remote> SyncEngine<R> {
                 Some((person.user_id.as_str(), index))
             })
             .collect();
-        let roster = roster.ok().flatten();
         let people = roster.as_deref().unwrap_or(&recent);
         let scope: Vec<_> = self
             .scope_entries(channel, team)?
-            .chain(tags.unwrap_or_default().into_iter().map(tag_candidate))
+            .chain(tags.into_iter().map(tag_candidate))
             .collect();
         let mut seen = HashSet::from([me]);
         let mut matches: Vec<_> = people

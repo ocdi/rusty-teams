@@ -911,6 +911,32 @@ async fn channel_mentions_restore_known_names_only_for_confirmed_member_ids() {
 }
 
 #[tokio::test]
+async fn opening_a_channel_warms_both_mention_sources_before_typing() {
+    let fake = Arc::new(Fake::default());
+    let engine = channel_engine(&fake).await;
+    *fake.channel_roster.lock().unwrap() = Some(vec![
+        serde_json::from_value(json!({"userId":"quiet","displayName":"Ada Artist"})).unwrap(),
+    ]);
+    engine.prefetch_channel_mentions(CHANNEL).await;
+    let requests = || {
+        fake.calls()
+            .into_iter()
+            .filter(|c| c.starts_with("roster ") || c.starts_with("tags "))
+            .count()
+    };
+    assert_eq!(requests(), 2);
+    for query in ["@", "a", "ada"] {
+        let found = engine.mention_candidates(CHANNEL, query, 8).await.unwrap();
+        assert!(
+            found
+                .iter()
+                .any(|c| c.to_mention() == MentionInput::user("quiet", "Ada Artist"))
+        );
+    }
+    assert_eq!(requests(), 2);
+}
+
+#[tokio::test]
 async fn channel_mentions_find_tags_and_quiet_members_without_searching_the_directory() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;

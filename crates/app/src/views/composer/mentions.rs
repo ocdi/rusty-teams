@@ -156,9 +156,10 @@ impl Composer {
         let Some(conversation_id) = self.conversation_id.clone() else {
             return;
         };
-        let (demo, engine) = {
+        let (demo, engine, channel) = {
             let state = self.app.read(cx);
-            (state.mode.demo, state.engine.clone())
+            let channel = matches!(&state.selection, Some(crate::app_state::Selection::Channel(id)) if id == &conversation_id);
+            (state.mode.demo, state.engine.clone(), channel)
         };
         if demo {
             let candidates = crate::demo::mention_candidates(&conversation_id, &query);
@@ -169,7 +170,11 @@ impl Composer {
             return;
         };
         self.lookup = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(MENTION_DEBOUNCE).await;
+            // Channel queries share the roster fetch. Only chat queries
+            // can start a separate directory search for each keystroke.
+            if !channel {
+                cx.background_executor().timer(MENTION_DEBOUNCE).await;
+            }
             let task_query = query.clone();
             let receiver = runtime::spawn(async move {
                 engine
