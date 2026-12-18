@@ -8,11 +8,11 @@ use crate::app_state::{AppEvent, AppState};
 
 const CONSULT_REPORT_NOTE: &str = "consult call, the first call is on hold";
 
-pub(super) fn send_to(call: &ActiveCall, command: CallCommand) {
+pub(super) fn send_to(call: &ActiveCall, command: CallCommand) -> bool {
     if let Some(report) = &call.report {
         report.borrow_mut().command(&command);
     }
-    let _ = call.commands.send(command);
+    call.commands.send(command).is_ok()
 }
 
 impl AppState {
@@ -159,7 +159,7 @@ impl AppState {
         };
         self.stop_system_mic();
         if let Some(thread) = ended.chat_thread() {
-            crate::agent_api::clear_captions(thread, cx);
+            crate::agent_api::clear_captions(thread, ended.id, cx);
         }
         ended.pictures.clear(cx);
         let consult = self.call.as_mut().and_then(|call| {
