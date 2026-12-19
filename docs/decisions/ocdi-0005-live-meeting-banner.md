@@ -18,6 +18,16 @@ then a matching calendar occurrence. Keep the channel post ID through Join.
 Use participant details only when provided by live state. Open prejoin only
 on Join.
 
+`ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
+conversation endpoint (`view=msnp24Equivalent`). Look for an active,
+unexpired `awareness_conversationLiveState` entry with a join target.
+Every 30 seconds, refresh pinned and known live channels and check up to
+six more visible channels in the shown organization. Keep unexpired state
+on failed reads. Expiry clears the camera even if no new event arrives.
+
+The banner uses the selected scheme's tinted message surface, accent icon
+and primary button. The sidebar camera uses the accent text color.
+
 For a meeting already joined, show **Back to meeting** in the tray and
 on its matching banner. Join on the same meeting also raises its window,
 even if it is already visible behind another window. Compare both the

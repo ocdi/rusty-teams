@@ -1974,7 +1974,9 @@ impl AppState {
         let thread_id = conversation_id.to_owned();
         let store = self.store.clone();
         let receiver = crate::runtime::spawn(async move {
-            let mut meeting = launcher.live_meeting(&thread_id).await?;
+            let Some(mut meeting) = launcher.live_meeting(&thread_id).await? else {
+                return Ok::<_, String>(None);
+            };
             // A channel's anchor can be the actual call-start event, or an
             // earlier scheduled post. Only the former dates the live session.
             if let Some(post) = meeting.message_id.as_ref().filter(|id| *id != "0")
@@ -1993,13 +1995,19 @@ impl AppState {
                         .get_or_insert(record.created_at.timestamp());
                 }
             }
-            Some(meeting)
+            Ok(Some(meeting))
         });
         let conversation_id = conversation_id.to_owned();
         cx.spawn(async move |this, cx| {
-            let meeting = receiver.await.ok().flatten();
+            let result = receiver.await;
             this.update(cx, |state, cx| {
-                state.apply_live_meeting(conversation_id, meeting, cx)
+                if let Ok(Ok(meeting)) = result {
+                    state.apply_live_meeting(conversation_id, meeting, cx);
+                } else {
+                    // A failed read is not a meeting-ended signal.
+                    state.live_refreshing.remove(&conversation_id);
+                    state.retry_live_discovery(&conversation_id);
+                }
             })
             .ok();
         })
@@ -4058,7 +4066,10 @@ mod tests {
                     notifications: Default::default(),
                     mentions: Default::default(),
                 });
+                assert_eq!(state.live_channels(), ["demo-channel-1-1"]);
+                assert!(state.live_channels().is_empty());
                 state.demo_live_meetings();
+                assert_eq!(state.live_channels(), ["demo-channel-1-1"]);
                 let (meeting, title) = state.meeting_banner().unwrap();
                 assert_eq!(title, "Release 42 rollout");
                 let id = meeting.thread_id.clone();
@@ -4070,7 +4081,15 @@ mod tests {
                 assert!(state.meeting_banner().is_none());
                 state.cancel_prejoin(pending_id, cx);
                 assert!(state.meeting_banner().is_some());
-                state.apply_live_meeting(id, None, cx);
+                let now = chrono::Utc::now();
+                state.live_meetings.get_mut(&id).unwrap().expiration = Some(now.timestamp() + 3);
+                state.tick_live_meetings(now, cx);
+                assert_eq!(
+                    state.next_live_check().unwrap().timestamp(),
+                    now.timestamp() + 3
+                );
+                state.tick_live_meetings(now + chrono::Duration::seconds(3), cx);
+                assert!(!state.live_meetings.contains_key(&id));
                 assert!(state.meeting_banner().is_none());
             })
         });
