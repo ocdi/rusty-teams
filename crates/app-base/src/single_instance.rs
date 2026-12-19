@@ -14,6 +14,7 @@ static WAKER: Mutex<Option<Waker>> = Mutex::new(None);
 /// Starts the first line of a forwarded message that carries the launch's activation token.
 /// The command, if any, follows on the next line. A message without it is only the command.
 const ACTIVATION_TOKEN_LINE: &str = "activation-token ";
+const BACKGROUND_PREFIX: &str = "background ";
 
 const RETRY_INTERVAL: Duration = Duration::from_millis(200);
 const RETRY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -87,14 +88,18 @@ fn launch_activation_token(command: &str) -> Option<String> {
 
 fn received(message: &[u8]) {
     let message = String::from_utf8_lossy(message);
-    let (token, command) = decode(&message);
-    if let Some(token) = token {
-        *ACTIVATION_TOKEN
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = Some(token.to_owned());
+    if let Some(command) = message.strip_prefix(BACKGROUND_PREFIX) {
+        queue_command(command.trim());
+    } else {
+        let (token, command) = decode(&message);
+        if let Some(token) = token {
+            *ACTIVATION_TOKEN
+                .lock()
+                .unwrap_or_else(|poison| poison.into_inner()) = Some(token.to_owned());
+        }
+        queue_command(command.trim());
+        ACTIVATION.store(true, Ordering::Release);
     }
-    queue_command(command.trim());
-    ACTIVATION.store(true, Ordering::Release);
     if let Some(waker) = WAKER
         .lock()
         .unwrap_or_else(|poison| poison.into_inner())
@@ -102,6 +107,11 @@ fn received(message: &[u8]) {
     {
         waker.wake();
     }
+}
+
+/// Send directly: even a probe connection on Unix looks like an empty launch.
+pub fn forward_in_background(name: &str, command: &str) {
+    platform::notify_primary(name, &format!("{BACKGROUND_PREFIX}{command}"));
 }
 
 /// `command` travels to the running instance, which queues it for `take_commands`.
@@ -221,7 +231,9 @@ mod platform {
 
     pub fn notify_primary(name: &str, command: &str) {
         let path = pipe_path(name);
-        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        if !command.starts_with(super::BACKGROUND_PREFIX) {
+            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        }
         for _ in 0..CONNECT_ATTEMPTS {
             if let Ok(mut pipe) = OpenOptions::new().write(true).open(&path) {
                 let _ = pipe.write_all(command.as_bytes());
@@ -303,6 +315,18 @@ mod platform {
 mod tests {
     use super::*;
 
+    fn wait_for_commands() -> Vec<String> {
+        let started = Instant::now();
+        loop {
+            let commands = take_commands();
+            if !commands.is_empty() {
+                return commands;
+            }
+            assert!(started.elapsed() < Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn second_claim_forwards_and_stale_socket_is_reclaimed() {
         let name = format!("rusty-teams-test-{}", std::process::id());
@@ -311,15 +335,11 @@ mod tests {
             Claim::Primary
         );
         assert_eq!(take_commands(), ["join https://example/meet"]);
+        forward_in_background(&name, "toggle-mute");
+        assert_eq!(wait_for_commands(), ["toggle-mute"]);
+        assert!(!take_activation());
         assert_eq!(claim(&name, false, "hang-up"), Claim::Forwarded);
-        let started = Instant::now();
-        let mut commands = Vec::new();
-        while commands.is_empty() {
-            assert!(started.elapsed() < Duration::from_secs(1));
-            std::thread::sleep(Duration::from_millis(10));
-            commands = take_commands();
-        }
-        assert_eq!(commands, ["hang-up"]);
+        assert_eq!(wait_for_commands(), ["hang-up"]);
         assert!(take_activation());
 
         let stale_name = format!("{name}-stale");

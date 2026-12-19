@@ -49,7 +49,8 @@ use store::Store;
 
 use crate::app_state::AppState;
 use crate::call::remote_command::{
-    ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, RemoteCommand, UNMUTE_FLAG,
+    ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, RemoteCommand, TOGGLE_MUTE_FLAG,
+    UNMUTE_FLAG,
 };
 use account_session::AccountSession;
 pub use app_base::updater;
@@ -126,6 +127,7 @@ fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments,
             HANG_UP_FLAG => arguments.remote_command = Some(RemoteCommand::HangUp),
             ADMIT_ALL_FLAG => arguments.remote_command = Some(RemoteCommand::AdmitAll),
             UNMUTE_FLAG => arguments.remote_command = Some(RemoteCommand::Unmute),
+            TOGGLE_MUTE_FLAG => arguments.remote_command = Some(RemoteCommand::ToggleMute),
             CALL_FLAG => {
                 arguments.remote_command =
                     input.next().and_then(|text| RemoteCommand::decode(&text))
@@ -213,6 +215,15 @@ fn main() {
     {
         eprintln!("{error}");
         std::process::exit(2);
+    }
+    if arguments.remote_command == Some(RemoteCommand::ToggleMute) {
+        if !arguments.demo && arguments.database.is_none() {
+            single_instance::forward_in_background(
+                &store::account::process().scoped(SINGLE_INSTANCE_NAME),
+                &RemoteCommand::ToggleMute.encode(),
+            );
+        }
+        return;
     }
     let folder_move = (!arguments.demo
         && arguments.database.is_none()
@@ -507,6 +518,13 @@ mod tests {
             parse(&["--account"]).expect("parsed").account.as_deref(),
             Some("")
         );
+    }
+
+    #[test]
+    fn toggle_mute_targets_the_selected_account() {
+        let arguments = parse(&["--account=work", "--toggle-mute"]).unwrap();
+        assert_eq!(arguments.account.as_deref(), Some("work"));
+        assert_eq!(arguments.remote_command, Some(RemoteCommand::ToggleMute));
     }
 
     #[test]

@@ -5,12 +5,15 @@ use serde_json::json;
 use super::join::JoinMode;
 use crate::app_state::AppState;
 
-pub use app_base::start_flags::{ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, UNMUTE_FLAG};
+pub use app_base::start_flags::{
+    ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, TOGGLE_MUTE_FLAG, UNMUTE_FLAG,
+};
 const JOIN_COMMAND: &str = "join ";
 const HANG_UP_COMMAND: &str = "hang-up";
 const ADMIT_ALL_COMMAND: &str = "admit-all";
 const UNMUTE_COMMAND: &str = "unmute";
 const MUTE_COMMAND: &str = "mute";
+const TOGGLE_MUTE_COMMAND: &str = "toggle-mute";
 const CAMERA_ON_COMMAND: &str = "camera on";
 const CAMERA_OFF_COMMAND: &str = "camera off";
 const SHARE_SOURCES_COMMAND: &str = "share-sources";
@@ -30,6 +33,7 @@ pub enum RemoteCommand {
     AdmitAll,
     Unmute,
     Mute,
+    ToggleMute,
     Camera(bool),
     RefreshShareSources,
     ShareScreen,
@@ -48,6 +52,7 @@ impl RemoteCommand {
             RemoteCommand::AdmitAll => ADMIT_ALL_COMMAND.to_owned(),
             RemoteCommand::Unmute => UNMUTE_COMMAND.to_owned(),
             RemoteCommand::Mute => MUTE_COMMAND.to_owned(),
+            RemoteCommand::ToggleMute => TOGGLE_MUTE_COMMAND.to_owned(),
             RemoteCommand::Camera(true) => CAMERA_ON_COMMAND.to_owned(),
             RemoteCommand::Camera(false) => CAMERA_OFF_COMMAND.to_owned(),
             RemoteCommand::RefreshShareSources => SHARE_SOURCES_COMMAND.to_owned(),
@@ -67,6 +72,7 @@ impl RemoteCommand {
             ADMIT_ALL_COMMAND => return Some(RemoteCommand::AdmitAll),
             UNMUTE_COMMAND => return Some(RemoteCommand::Unmute),
             MUTE_COMMAND => return Some(RemoteCommand::Mute),
+            TOGGLE_MUTE_COMMAND => return Some(RemoteCommand::ToggleMute),
             CAMERA_ON_COMMAND => return Some(RemoteCommand::Camera(true)),
             CAMERA_OFF_COMMAND => return Some(RemoteCommand::Camera(false)),
             SHARE_SOURCES_COMMAND => return Some(RemoteCommand::RefreshShareSources),
@@ -89,13 +95,14 @@ impl RemoteCommand {
 }
 
 impl AppState {
-    /// Commands a second `teams` process forwards, used by the call end-to-end test.
+    /// Commands forwarded by a desktop shortcut or the call end-to-end test.
     pub fn run_remote_command(&mut self, text: &str, cx: &mut Context<Self>) {
         match RemoteCommand::decode(text) {
             Some(RemoteCommand::Join(link)) => {
                 self.join_link(&link, JoinMode::Direct, cx);
             }
             Some(RemoteCommand::HangUp) => self.leave_call(cx),
+            Some(RemoteCommand::ToggleMute) => self.toggle_call_mute(cx),
             Some(RemoteCommand::AdmitAll) => self.admit_all_call_guests(cx),
             Some(RemoteCommand::Unmute) => {
                 self.send_call_command(CallCommand::Mute(MuteCommand::Unmute))
@@ -199,6 +206,7 @@ mod tests {
             RemoteCommand::AdmitAll,
             RemoteCommand::Unmute,
             RemoteCommand::Mute,
+            RemoteCommand::ToggleMute,
             RemoteCommand::Camera(true),
             RemoteCommand::Camera(false),
             RemoteCommand::RefreshShareSources,
