@@ -235,11 +235,11 @@ mod tests {
             assert!(state.call.as_ref().unwrap().viewing);
             // A second click must raise the stage even when it is not minimized.
             let (meeting, _) = state.meeting_banner().unwrap();
-            assert_eq!(meeting.thread_id, thread);
+            assert_eq!(meeting.unwrap().thread_id, thread);
             state.join_meeting_call(thread, cx);
             assert!(state.prejoin.is_none());
             state.live_meetings.get_mut(thread).unwrap().message_id = Some("other-post".into());
-            assert!(state.meeting_banner().is_none());
+            assert!(state.meeting_banner().unwrap().0.is_none());
             state.join_meeting_call(thread, cx);
             assert!(state.prejoin.as_ref().unwrap().separate_window);
         });

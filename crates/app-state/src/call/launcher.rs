@@ -5,7 +5,6 @@ use std::time::Duration;
 use tokio::sync::{OnceCell, watch};
 
 use calling::camera::CameraStart;
-use calling::meeting::{LiveMeeting, fetch_live_meeting};
 use calling::{
     AcceptMode, BackgroundCache, CallControl, CallEngine, CallHandle, CallSpec, CallState,
     CallUpdate, DefaultBackground, DeviceChoice, EndReason, EngineConfig, EngineEvent,
@@ -418,13 +417,6 @@ impl CallLauncher {
             .session();
         chatsvc::Calendar::new(&session)
             .dismiss_reminder(event_id)
-            .await
-            .map_err(|error| error.to_string())
-    }
-
-    pub async fn live_meeting(&self, thread_id: &str) -> Result<Option<LiveMeeting>, String> {
-        let session = self.engine().ok_or_else(not_ready)?.session();
-        fetch_live_meeting(&session, thread_id)
             .await
             .map_err(|error| error.to_string())
     }

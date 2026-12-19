@@ -24,7 +24,8 @@ impl MeetingBanner {
             let state = state.read(cx);
             if !state.shown {
                 this.tick = None;
-            } else if this.tick.is_some() || !state.live_meetings.is_empty() {
+            } else if this.tick.is_some() || !state.live_meetings.is_empty() || state.call.is_some()
+            {
                 cx.notify();
             }
         });
@@ -43,10 +44,10 @@ impl Render for MeetingBanner {
             self.tick = None;
             return div().into_any_element();
         };
-        let thread = meeting.thread_id.clone();
-        let post = meeting.message_id.clone();
+        let target = meeting.map(|live| (live.thread_id.clone(), live.message_id.clone()));
         let active = state.call.as_ref().map(|call| call.id);
-        let roster = &meeting.attendance;
+        let empty = Default::default();
+        let roster = meeting.map(|live| &live.attendance).unwrap_or(&empty);
         let shown = roster.people.len().min(roster.count).min(2);
         let mut faces = h_flex().flex_none();
         for person in roster.people.iter().take(shown) {
@@ -71,7 +72,7 @@ impl Render for MeetingBanner {
                     .child(format!("+{}", roster.count - shown)),
             );
         }
-        let clock = meeting.started_at.map(|start| {
+        let clock = meeting.and_then(|live| live.started_at).map(|start| {
             let seconds = (chrono::Utc::now().timestamp() - start).max(0);
             format!(
                 "{:02}:{:02}:{:02}",
@@ -130,15 +131,26 @@ impl Render for MeetingBanner {
                         "common.join"
                     }))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.state.update(cx, |state, cx| {
-                            if state.call.as_ref().map(|call| call.id) == active
-                                && state
-                                    .running_meeting(&thread)
-                                    .is_some_and(|live| live.message_id == post)
+                        let state = this.state.read(cx);
+                        let Some((current, _)) = state.meeting_banner() else {
+                            return;
+                        };
+                        if state.call.as_ref().map(|call| call.id) != active {
+                            return;
+                        }
+                        if active.is_some() {
+                            if let Some(windows) = super::call_windows(cx)
+                                && windows.read(cx).app() == &this.state
                             {
-                                state.join_meeting_call(&thread, cx);
+                                windows.update(cx, |windows, cx| windows.return_to_call(cx));
                             }
-                        });
+                        } else if let (Some((thread, post)), Some(live)) = (&target, current)
+                            && live.thread_id == *thread
+                            && live.message_id == *post
+                        {
+                            this.state
+                                .update(cx, |state, cx| state.join_meeting_call(thread, cx));
+                        }
                     })),
             )
             .into_any_element()

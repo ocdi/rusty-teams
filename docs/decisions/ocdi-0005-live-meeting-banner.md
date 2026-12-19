@@ -22,14 +22,18 @@ on Join.
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,
 unexpired `awareness_conversationLiveState` entry with a join target.
 Every 30 seconds, refresh pinned and known live channels and check up to
-six more visible channels in the shown organization. Keep unexpired state
+six more visible channels in the shown organization, including channels
+in Favorites and custom folders. Rotate through idle channels to recover
+missed events. Use the organization's chat session for these reads and
+the home registration for calls. Keep unexpired state
 on failed reads. Expiry clears the camera even if no new event arrives.
 
 The banner uses the selected scheme's tinted message surface, accent icon
 and primary button. The sidebar camera uses the accent text color.
 
 For a meeting already joined, show **Back to meeting** in the tray and
-on its matching banner. Join on the same meeting also raises its window,
+on its banner. If live details expire or point to another post, keep the
+shortcut with the active call's title alone. Join on the same meeting also raises its window,
 even if it is already visible behind another window. Compare both the
 thread and post so a different channel meeting still opens prejoin.
 The tray follows the organization hosting the call, including during a
