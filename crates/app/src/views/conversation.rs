@@ -3434,13 +3434,10 @@ mod tests {
         };
         let loaded = render_pages(cx);
         cx.update(|cx| {
-            assert!(
-                loaded > super::CHANNEL_OPEN_LIMIT,
-                "fill the short viewport"
-            );
-            assert!(
-                loaded < records.len(),
-                "stop before exhausting the cache: {loaded}"
+            assert_eq!(
+                loaded,
+                super::CHANNEL_OPEN_LIMIT + super::OLDER_CACHED_ROWS,
+                "one older page fills the short viewport"
             );
             assert_eq!(view.read(cx).scroller.read(cx).top_item(), 0);
             view.update(cx, |this, cx| {
@@ -3448,13 +3445,10 @@ mod tests {
             });
         });
         let after_scroll = render_pages(cx);
-        assert!(
-            after_scroll > loaded,
-            "scrolling to the loader fetches more"
-        );
-        assert!(
-            after_scroll < records.len(),
-            "End must not chase the loader"
+        assert_eq!(
+            after_scroll,
+            loaded + super::OLDER_CACHED_ROWS,
+            "End should fetch one page without chasing the loader"
         );
     }
 
