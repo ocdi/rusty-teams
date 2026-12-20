@@ -20,8 +20,13 @@ use crate::trusted_url::may_carry_credentials;
 
 pub const DEFAULT_ENDPOINT: &str = "http://127.0.0.1:9222";
 pub const UNSEAL_SCRIPT: &str = include_str!("../assets/unseal.js");
-pub(crate) static FETCH_SCRIPT: LazyLock<String> =
-    LazyLock::new(|| include_str!("../assets/fetch.js").replace("__UNSEAL__", UNSEAL_SCRIPT));
+/// Page function: true when Teams web asks the active account to sign in again.
+pub const ASKS_FOR_SIGN_IN_SCRIPT: &str = include_str!("../assets/asks_for_sign_in.js");
+pub(crate) static FETCH_SCRIPT: LazyLock<String> = LazyLock::new(|| {
+    include_str!("../assets/fetch.js")
+        .replace("__UNSEAL__", UNSEAL_SCRIPT)
+        .replace("__ASKS_FOR_SIGN_IN__", ASKS_FOR_SIGN_IN_SCRIPT)
+});
 pub(crate) const NOT_GRANTED_PREFIX: &str = "the app is not granted";
 const MAX_DOWNLOAD_BYTES: u64 = 60 * 1024 * 1024;
 const DEFAULT_CONCURRENCY: usize = 6;
@@ -824,6 +829,13 @@ mod tests {
     use crate::test_tab::{ScriptedTab, page_result};
     use crate::transport::{BoxFuture, Diagnosis, OpenedTab};
 
+    #[test]
+    fn the_fetch_script_uses_the_shared_sign_in_check() {
+        assert!(FETCH_SCRIPT.contains(ASKS_FOR_SIGN_IN_SCRIPT));
+        assert!(!FETCH_SCRIPT.contains("__ASKS_FOR_SIGN_IN__"));
+        assert!(!FETCH_SCRIPT.contains("__UNSEAL__"));
+    }
+
     #[derive(Default)]
     struct HoldRecorder {
         fail_open: bool,
@@ -1156,6 +1168,90 @@ mod tests {
             "a later caller tries again"
         );
         assert_eq!(tab.expressions().len(), 2);
+    }
+
+    #[tokio::test]
+    async fn callers_queued_behind_a_refused_lookup_keep_the_refusal_reason() {
+        let tab = ScriptedTab::answering(Vec::new());
+        let session = native_session(tab.clone()).await;
+        let callers: Vec<_> = (0..3)
+            .map(|_| {
+                let session = session.clone();
+                tokio::spawn(async move { session.access_token(App::Teams, &ic3(), false).await })
+            })
+            .collect();
+        settle().await;
+        tab.push(json!({
+            "noToken": true,
+            "refreshError": "interaction_required: Teams web asks to sign in again"
+        }));
+        for caller in callers {
+            let error = caller.await.unwrap().unwrap_err();
+            assert!(error.refresh_refused(), "expected refusal, got {error}");
+            assert!(
+                error.teams_session_expired(),
+                "expected expired session, got {error}"
+            );
+        }
+        assert_eq!(tab.expressions().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn access_token_queued_behind_a_refused_native_send_keeps_the_refusal_reason() {
+        let tab = ScriptedTab::answering(Vec::new());
+        let session = native_session(tab.clone()).await;
+        let sender = {
+            let session = session.clone();
+            tokio::spawn(async move {
+                session
+                    .send(Request::get("https://ic3.teams.office.com/v1/test"), &ic3())
+                    .await
+            })
+        };
+        settle().await;
+        let waiter = {
+            let session = session.clone();
+            tokio::spawn(async move { session.access_token(App::Teams, &ic3(), false).await })
+        };
+        settle().await;
+        // NativeHttp::token fails on the Teams tab; abort the sender's page-fallback wait once
+        // the queued access_token caller has received the shared refusal.
+        tab.push(json!({
+            "noToken": true,
+            "refreshError": "interaction_required: Teams web asks to sign in again"
+        }));
+        let error = waiter.await.unwrap().unwrap_err();
+        sender.abort();
+        assert!(error.refresh_refused(), "expected refusal, got {error}");
+        assert!(
+            error.teams_session_expired(),
+            "expected expired session, got {error}"
+        );
+    }
+
+    #[tokio::test]
+    async fn callers_queued_behind_login_required_keep_login_required() {
+        let tab = ScriptedTab::answering(Vec::new());
+        let session = native_session(tab.clone()).await;
+        let callers: Vec<_> = (0..3)
+            .map(|_| {
+                let session = session.clone();
+                tokio::spawn(async move { session.access_token(App::Teams, &ic3(), false).await })
+            })
+            .collect();
+        settle().await;
+        tab.push(json!({
+            "noToken": true,
+            "refreshError": "the app is not granted Teams.AccessAsUser.All"
+        }));
+        for caller in callers {
+            let error = caller.await.unwrap().unwrap_err();
+            assert!(
+                matches!(error, Error::LoginRequired(ref message) if message.contains("Teams.AccessAsUser.All")),
+                "expected LoginRequired, got {error}"
+            );
+        }
+        assert_eq!(tab.expressions().len(), 1);
     }
 
     #[test]

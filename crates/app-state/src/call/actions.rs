@@ -21,6 +21,7 @@ use super::demo::{
 };
 use super::end_screen::{CallEndScreen, end_tone};
 use super::features::{TransferCandidate, room_closed_move};
+use super::launcher::sign_in_needed;
 use super::media::CallMedia;
 use super::mic::save_mic;
 use super::model::{ActiveCall, CallKind, CallModel, ConsultTransfer, ended_notice};
@@ -32,6 +33,7 @@ use super::report::{
 use super::ring::{MissedCall, RingOutcome};
 use super::target::{is_echo_chat, is_organizer, plan_for_chat};
 use crate::app_state::{AppEvent, AppState, Selection, chat_title, selection_for};
+use crate::notice::NoticeAction;
 
 const LOBBY_TONE_THROTTLE: Duration = Duration::from_secs(30);
 const TIMER_REFRESH: Duration = Duration::from_millis(500);
@@ -429,7 +431,7 @@ impl AppState {
             return None;
         }
         if self.mode.demo {
-            // GPUI tests can drive the call on their own thread instead of teams-net.
+            // Let GPUI tests drive Hold acknowledgements on the test thread.
             #[cfg(test)]
             if let Some(handle) = self.next_demo_call.take() {
                 return Some(handle);
@@ -936,11 +938,31 @@ impl AppState {
         match (next_move, end_screen) {
             (Some(next_move), _) => self.join_moved_call(next_move, cx),
             (None, Some(end_screen)) => self.call_end = Some(end_screen),
-            (None, None) => self.raise_notice(notice, None, cx),
+            (None, None) => match reason {
+                EndReason::Failed(message) if message == sign_in_needed() => {
+                    self.raise_sign_in_notice(cx)
+                }
+                _ => self.raise_notice(notice, None, cx),
+            },
         }
         self.refresh_call_history_after_call(cx);
         cx.emit(AppEvent::Call);
         cx.notify();
+    }
+
+    /// Calls need a new sign-in. Offers the sign-in window where the app has one and it helps;
+    /// Windows signs in through the embedded view.
+    pub(super) fn raise_sign_in_notice(&mut self, cx: &mut Context<Self>) {
+        let helps = self
+            .call_launcher
+            .as_ref()
+            .is_some_and(|launcher| launcher.teams_asks_for_sign_in());
+        let action = self.browser.clone().filter(|_| helps).map(|browser| {
+            NoticeAction::new(&app_base::ui_locale::tr("auth.sign_in"), move |_, _| {
+                browser.open_login_window(true)
+            })
+        });
+        self.raise_notice(sign_in_needed(), action, cx);
     }
 
     pub(super) fn send_call_command(&self, command: CallCommand) {
@@ -1916,7 +1938,7 @@ impl AppState {
                 LiveMeeting {
                     subject: (conversation_id == CHANNEL).then(|| "Release 42 rollout".to_owned()),
                     started_at: Some(now_unix() - 453),
-                    attendance: calling::call::prejoin::Attendance {
+                    attendance: calling::meeting::LiveAttendance {
                         count: if conversation_id == DEMO_LOBBY_MEETING {
                             DEMO_SMALL_MEETING
                         } else {
@@ -1924,7 +1946,7 @@ impl AppState {
                         },
                         people: demo_guests(2)
                             .into_iter()
-                            .map(|(_, name)| calling::call::prejoin::Attendee {
+                            .map(|(_, name)| calling::meeting::LiveAttendee {
                                 user_id: None,
                                 name,
                             })
@@ -4047,6 +4069,25 @@ mod tests {
                 assert!(!state.watches_live_meeting("19:dm@unq.gbl.spaces"));
                 assert!(!state.watches_live_meeting("19:unknown"));
             })
+        });
+    }
+
+    #[gpui_kit::test]
+    fn back_to_meeting_only_uses_details_from_the_joined_channel_post(cx: &mut TestAppContext) {
+        let (app, _control) = app_with_commands(cx, live_meeting(false), None);
+        app.update(cx, |state, _| {
+            state.demo_live_meetings();
+            let thread = "demo-channel-1-1";
+            let target = state.running_meeting(thread).unwrap().target().unwrap();
+            state.call.as_mut().unwrap().meeting_target = Some(target);
+            assert_eq!(state.meeting_banner().unwrap().1, "Release 42 rollout");
+            state.call.as_mut().unwrap().model.lobby = true;
+            assert!(state.meeting_banner().is_none());
+            state.call.as_mut().unwrap().model.lobby = false;
+            state.live_meetings.get_mut(thread).unwrap().message_id = Some("other".into());
+            assert_eq!(state.meeting_banner(), Some((None, "Standup".into())));
+            state.live_meetings.clear();
+            assert_eq!(state.meeting_banner(), Some((None, "Standup".into())));
         });
     }
 

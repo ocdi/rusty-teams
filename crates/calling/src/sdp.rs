@@ -917,7 +917,7 @@ fn transport_attributes(teams_line: &Media, session: &Session) -> Vec<Attribute>
 }
 
 const OPUS_SEND_QUALITY: [(&str, &str); 3] = [
-    ("maxaveragebitrate", "40000"),
+    ("maxaveragebitrate", "48000"),
     ("maxplaybackrate", "48000"),
     ("useinbandfec", "1"),
 ];
@@ -1171,10 +1171,7 @@ fn browser_rtp_line(
                 .map(|value| Attribute::new("candidate", browser_candidate(value))),
         );
     }
-    if signaled.role == LineRole::ScreenShare
-        && signaled.browser_mids.len() > 1
-        && teams_line.has("x-multi-stream")
-    {
+    if signaled.role == LineRole::ScreenShare && has_share_ranges(teams_line) {
         if let Some((primary, rtx)) =
             folded_share_ssrcs(teams_line, stream_index, signaled.browser_mids.len())
         {
@@ -1453,7 +1450,8 @@ pub fn from_teams_offer(teams_sdp: &str) -> Result<RemoteOffer> {
         let folded = source
             .value("x-multi-stream")
             .and_then(|value| value.split_ascii_whitespace().next()?.parse::<usize>().ok())
-            .filter(|count| *count > 1);
+            .filter(|count| *count > 1)
+            .filter(|_| role != LineRole::ScreenShare || has_share_ranges(source));
         let mids = match folded {
             Some(count) => folded_mids(&carrier, count, &taken),
             None => vec![carrier.clone()],
@@ -1578,7 +1576,17 @@ fn browser_rtp_from_teams(
             "rtcp" => attributes.push(Attribute::new("rtcp", BROWSER_RTCP)),
             "rtpmap" => attributes.push(Attribute::new("rtpmap", browser_rtpmap(value))),
             "extmap" => attributes.push(Attribute::new("extmap", browser_extmap(value))),
-            "fmtp" => attributes.push(Attribute::new("fmtp", with_h264_send_quality(value))),
+            "fmtp" => {
+                let is_opus = rtpmap
+                    .get(value.split(' ').next().unwrap_or_default())
+                    .is_some_and(|encoding| encoding.to_ascii_lowercase().starts_with("opus/"));
+                let send_quality = if is_opus {
+                    with_opus_send_quality(value)
+                } else {
+                    with_h264_send_quality(value)
+                };
+                attributes.push(Attribute::new("fmtp", send_quality));
+            }
             "rtcp-fb" => match value.strip_prefix("* ") {
                 Some(kind) => expanded_feedback.extend(
                     source
@@ -1591,6 +1599,17 @@ fn browser_rtp_from_teams(
             },
             _ => attributes.push(attribute.clone()),
         }
+    }
+    if let Some((opus, _)) = rtpmap
+        .iter()
+        .find(|(_, encoding)| encoding.to_ascii_lowercase().starts_with("opus/"))
+        .filter(|(opus, _)| {
+            !source
+                .values("fmtp")
+                .any(|value| value.split(' ').next() == Some(opus.as_str()))
+        })
+    {
+        attributes.push(Attribute::new("fmtp", with_opus_send_quality(opus)));
     }
     attributes.extend(expanded_feedback);
     attributes.extend(transport_from_teams(source, session));
@@ -1622,6 +1641,26 @@ fn browser_rtp_from_teams(
         bandwidths: Vec::new(),
         attributes,
     }
+}
+
+// The 1:1 offer advertises capacity with `count 1 1 1`. Keep its screen line
+// intact as Teams web does; only mixer ranges identify separate streams.
+fn has_share_ranges(source: &Media) -> bool {
+    let Some(value) = source.value("x-multi-stream") else {
+        return false;
+    };
+    let mut fields = value.split_ascii_whitespace();
+    let (Some(count), Some(start), Some(stride)) = (
+        fields.next().and_then(|v| v.parse::<u32>().ok()),
+        fields.next().and_then(|v| v.parse::<u32>().ok()),
+        fields.next().and_then(|v| v.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    if (start, stride, fields.next()) == (1, 1, Some("1")) {
+        return false;
+    }
+    count > 0 && stride > 0 && u64::from(start) + u64::from(count) * u64::from(stride) <= 1 << 32
 }
 
 /// Teams web assigns substream zero to the original presentation mid. Unlike
@@ -1852,7 +1891,7 @@ mod tests {
         );
         assert!(browser.contains("a=rtpmap:97 RED/48000/2\n"));
         assert!(browser.contains(
-            "a=fmtp:111 usedtx=1;maxaveragebitrate=40000;maxplaybackrate=48000;useinbandfec=1\n"
+            "a=fmtp:111 usedtx=1;maxaveragebitrate=48000;maxplaybackrate=48000;useinbandfec=1\n"
         ));
         assert!(browser.contains("a=fmtp:97 111/111\n"));
         assert!(browser.contains("a=rtcp-fb:111 transport-cc\n"));
@@ -2066,6 +2105,35 @@ mod tests {
         )
     }
 
+    /// The Teams web client answers the screen line as one plain line (captured 1:1 call):
+    /// it never unfolds `applicationsharing-video`, and the remote share arrives there.
+    #[test]
+    fn a_screen_share_line_stays_one_line_like_in_the_teams_web_client() {
+        let offer = folded_carrier_neighbor_taken("applicationsharing-video");
+        let remote = from_teams_offer(&offer).unwrap();
+        let share = remote
+            .lines
+            .iter()
+            .find(|line| line.role == LineRole::ScreenShare)
+            .expect("screen line");
+        assert_eq!(share.browser_mids, vec!["3".to_owned()]);
+        // Nothing to fold back, so the answer carries no `x-multi-stream` for it either.
+        assert!(remote.plan().fold_groups.is_empty());
+    }
+
+    #[test]
+    fn a_mixer_answer_can_supply_ranges_for_a_single_screen_line() {
+        let offer = folded_carrier_neighbor_taken("applicationsharing-video");
+        let remote = from_teams_offer(&offer).unwrap();
+        let signaled = to_teams_offer(&remote.browser_sdp, &remote.plan(), &mut counter()).unwrap();
+        let answer = offer.replace("2 1 1 1", "2 5000 80 40");
+        let browser = to_browser_answer(&answer, &signaled, &remote.browser_sdp).unwrap();
+        let browser = parse(&browser).unwrap();
+        let carrier = browser.media.iter().find(|m| m.mid() == Some("3")).unwrap();
+        assert_eq!(carrier.value("ssrc-group"), Some("FID 5000 5040"));
+        assert_eq!(browser.media.len(), remote.lines.len());
+    }
+
     #[test]
     fn a_mixer_reoffer_routes_the_base_share_stream_to_the_subscribed_carrier() {
         let offer = folded_carrier_neighbor_taken("applicationsharing-video").replace(
@@ -2093,11 +2161,12 @@ mod tests {
 
     #[test]
     fn a_same_peer_answer_keeps_the_folded_share_on_the_subscribed_carrier() {
-        let offer = folded_carrier_neighbor_taken("applicationsharing-video");
+        let offer = folded_carrier_neighbor_taken("applicationsharing-video")
+            .replace("2 1 1 1", "2 3000 80 40");
         let remote = from_teams_offer(&offer).unwrap();
         let signaled = to_teams_offer(&remote.browser_sdp, &remote.plan(), &mut counter()).unwrap();
         let answer = offer.replace(
-            "a=x-multi-stream:2 1 1 1",
+            "a=x-multi-stream:2 3000 80 40",
             "a=x-multi-stream:2 5000 80 40\r\na=x-source-streamid:72",
         );
         let streams = stream_lines(&answer, &signaled.lines).unwrap();
@@ -2178,10 +2247,11 @@ mod tests {
 
     #[test]
     fn malformed_folded_share_ranges_do_not_invent_streams() {
-        for fields in ["2", "2 0 0", "2 4294967290 100 50"] {
+        for fields in ["2", "2 0 0", "2 4294967290 100 50", "2 4294967196 100 50"] {
             let offer = folded_carrier_neighbor_taken("applicationsharing-video")
                 .replace("2 1 1 1", fields);
             let remote = from_teams_offer(&offer).unwrap();
+            assert!(remote.plan().fold_groups.is_empty());
             let browser = parse(&remote.browser_sdp).unwrap();
             assert!(
                 browser
@@ -2195,7 +2265,7 @@ mod tests {
     #[test]
     fn a_folded_answer_keeps_one_teams_line_when_carrier_neighbors_are_taken() {
         for label in ["main-video", "applicationsharing-video"] {
-            let offer = folded_carrier_neighbor_taken(label);
+            let offer = folded_carrier_neighbor_taken(label).replace("2 1 1 1", "2 5000 80 40");
             let remote = from_teams_offer(&offer).unwrap();
             let folded = remote
                 .lines
@@ -2289,19 +2359,36 @@ mod tests {
     fn opus_fmtp_gets_the_send_quality_without_overriding_teams() {
         assert_eq!(
             with_opus_send_quality("111 minptime=10;useinbandfec=1"),
-            "111 minptime=10;useinbandfec=1;maxaveragebitrate=40000;maxplaybackrate=48000"
+            "111 minptime=10;useinbandfec=1;maxaveragebitrate=48000;maxplaybackrate=48000"
         );
         assert_eq!(
             with_opus_send_quality("111 maxplaybackrate=16000"),
-            "111 maxplaybackrate=16000;maxaveragebitrate=40000;useinbandfec=1"
+            "111 maxplaybackrate=16000;maxaveragebitrate=48000;useinbandfec=1"
         );
         assert_eq!(
             with_opus_send_quality("111"),
-            "111 maxaveragebitrate=40000;maxplaybackrate=48000;useinbandfec=1"
+            "111 maxaveragebitrate=48000;maxplaybackrate=48000;useinbandfec=1"
         );
         assert_eq!(
             with_opus_send_quality("111 useinbandfec=0"),
-            "111 useinbandfec=0;maxaveragebitrate=40000;maxplaybackrate=48000"
+            "111 useinbandfec=0;maxaveragebitrate=48000;maxplaybackrate=48000"
+        );
+    }
+
+    #[test]
+    fn a_teams_offer_without_opus_fmtp_gets_the_send_quality_too() {
+        let offer: String = include_str!("../tests/fixtures/teams_p2p_offer.sdp")
+            .split_inclusive('\n')
+            .filter(|line| !line.starts_with("a=fmtp:102 "))
+            .collect();
+        let browser = from_teams_offer(&offer).unwrap().browser_sdp;
+        let opus: Vec<&str> = browser
+            .lines()
+            .filter(|line| line.starts_with("a=fmtp:102 "))
+            .collect();
+        assert_eq!(
+            opus,
+            ["a=fmtp:102 maxaveragebitrate=48000;maxplaybackrate=48000;useinbandfec=1"]
         );
     }
 }

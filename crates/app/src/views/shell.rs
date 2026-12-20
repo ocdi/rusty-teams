@@ -20,6 +20,7 @@ use super::cold_start_email::ColdStartEmailPrompt;
 use super::connection_banner::render_connection_banner;
 use super::conversation::{ConversationView, hosted_conversation};
 use super::dialog_overlay::render_task_dialog;
+use super::downloads_dialog::downloads_button;
 use super::forward_dialog::{ForwardDialog, ForwardDialogEvent};
 use super::lightbox::Lightbox;
 use super::manage_team_page::ManageTeamPage;
@@ -106,6 +107,10 @@ pub struct Startup {
 pub struct UserInputHandle(pub Arc<UserInput>);
 
 impl Global for UserInputHandle {}
+
+pub struct UserActive(pub tokio::sync::watch::Receiver<bool>);
+
+impl Global for UserActive {}
 
 pub fn install_globals(state: &Entity<AppState>, user_input: Arc<UserInput>, cx: &mut App) {
     cx.set_global(crate::app_state::AppHandle(state.clone()));
@@ -846,9 +851,16 @@ impl AppShell {
         };
         self.update = UpdateStatus::Installing;
         cx.notify();
+        let open_link = self
+            .state
+            .read(cx)
+            .pending_link_to_keep()
+            .map(str::to_owned);
         cx.spawn(async move |this, cx| {
             let result = cx
-                .background_spawn(async move { updater::install_and_relaunch(&paths) })
+                .background_spawn(async move {
+                    updater::install_and_relaunch(&paths, open_link.as_deref())
+                })
                 .await;
             let _ = this.update(cx, |this, cx| {
                 match result {
@@ -1002,6 +1014,8 @@ impl AppShell {
     }
 
     fn apply_open_target(&mut self, cx: &mut Context<Self>) {
+        self.state
+            .update(cx, |state, cx| state.open_pending_link(cx));
         let Some(target) = &self.open_target else {
             return;
         };
@@ -1606,6 +1620,7 @@ impl Render for AppShell {
             cx,
         );
         let show_apps = rail_folded.then(|| self.show_apps_button(cx));
+        let downloads = downloads_button(&self.state, window, cx);
         let state = self.state.read(cx);
         let banner = state
             .connection_banner_text()
@@ -1654,6 +1669,7 @@ impl Render for AppShell {
                     &self.update,
                     cx.listener(|this, _, _, cx| this.restart_into_update(cx)),
                 ),
+                Some(downloads),
                 Some(settings_more_button(&self.state)),
                 own_status_button(&self.state, state),
             ]
@@ -1897,6 +1913,7 @@ impl Render for AppShell {
                             cx,
                         ),
                         &self.splash,
+                        window,
                         cx,
                     )),
             )
@@ -1916,21 +1933,20 @@ impl Render for AppShell {
     }
 }
 
-fn rising_in(islands: Div, splash: &Splash, cx: &App) -> AnyElement {
-    if splash.content_rising().is_none() || cx.reduce_motion() {
+/// The content rises into place after the splash fades. The offset and the opacity are set on
+/// the islands themselves, so their element tree stays the same: an animation wrapper would give
+/// every child a new element id when the rise ends, and drop scroll offsets, open popups and
+/// selections made during it.
+fn rising_in(islands: Div, splash: &Splash, window: &mut Window, cx: &App) -> AnyElement {
+    let Some(since) = splash.content_rising().filter(|_| !cx.reduce_motion()) else {
         return islands.into_any_element();
-    }
+    };
+    window.request_animation_frame();
+    let delta = ease_out_quint()(since.as_secs_f32() / splash::CONTENT_RISE.as_secs_f32());
     islands
         .relative()
-        .with_animation(
-            "startup-content-rise",
-            Animation::new(splash::CONTENT_RISE).with_easing(ease_out_quint()),
-            |islands, delta| {
-                islands
-                    .top(px(splash::CONTENT_RISE_OFFSET * (1. - delta)))
-                    .opacity(delta)
-            },
-        )
+        .top(px(splash::CONTENT_RISE_OFFSET * (1. - delta)))
+        .opacity(delta)
         .into_any_element()
 }
 

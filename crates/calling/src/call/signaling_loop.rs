@@ -29,7 +29,6 @@ pub(super) fn report_stopped_share(
         ),
         false,
         &mut s.software_audio,
-        s.mic_settings,
         control,
         timeline,
     );
@@ -190,7 +189,6 @@ pub(super) async fn promote_escalation(
                 ),
                 true,
                 &mut s.software_audio,
-                s.mic_settings,
                 control,
                 timeline,
             );
@@ -610,12 +608,8 @@ pub(super) async fn on_callback(
                             }
                             Change::Hold { .. } | Change::Resume => {
                                 s.local_hold = matches!(pending.change, Change::Hold { .. });
-                                silence_for_hold(
-                                    s.local_hold,
-                                    s.muted,
-                                    live.audio.as_ref(),
-                                    s.software_audio.as_ref(),
-                                );
+                                // A mute that came while the answer was on its way counts.
+                                mic_start::silence_sent_audio(s, live, control);
                                 control.send(CallUpdate::Hold(HoldState::from_flags(
                                     s.local_hold,
                                     s.remote_hold,
@@ -846,6 +840,7 @@ pub(super) async fn on_callback(
                                 &renegotiation.links,
                                 &answered,
                                 &s.media_leg_id,
+                                s.local_video.share_live() && !s.local_hold,
                             )
                             .await;
                             if let Some(replaced) = s.next.take() {
@@ -951,6 +946,7 @@ pub(super) async fn on_callback(
                                 &renegotiation.links,
                                 &answered,
                                 &s.media_leg_id,
+                                s.local_video.share_live() && !s.local_hold,
                             )
                             .await;
                             if let Ok((extra, keys)) = &sent {
@@ -1517,7 +1513,6 @@ pub(super) async fn on_callback(
                         ),
                         false,
                         &mut s.software_audio,
-                        s.mic_settings,
                         control,
                         timeline,
                     );
@@ -1728,7 +1723,6 @@ pub(super) async fn on_peer_event(
                     ),
                     true,
                     &mut s.software_audio,
-                    s.mic_settings,
                     control,
                     timeline,
                 );
@@ -1990,7 +1984,6 @@ pub(super) async fn on_next_peer(
                         ),
                         false,
                         &mut s.software_audio,
-                        s.mic_settings,
                         control,
                         timeline,
                     );

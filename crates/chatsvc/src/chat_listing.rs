@@ -247,8 +247,15 @@ impl<T: MessageTransport> ChatListing<T> {
     }
 }
 
-const REGIONAL_HOST_SUFFIX: &str = ".msg.teams.microsoft.com";
-const PROXY_HOSTS: [&str; 2] = ["teams.cloud.microsoft", "teams.microsoft.com"];
+const REGIONAL_HOST_SUFFIXES: [&str; 2] = [".msg.teams.microsoft.com", ".msg.teams.microsoft.us"];
+const PROXY_HOSTS: [&str; 6] = [
+    "teams.cloud.microsoft",
+    "teams.cloud.microsoft.mcas.ms",
+    "teams.microsoft.com",
+    "teams.microsoft.com.mcas.ms",
+    "gov.teams.microsoft.us",
+    "dod.teams.microsoft.us",
+];
 
 enum PageTarget<'a> {
     Messages(&'a str),
@@ -294,7 +301,10 @@ fn page_query(target: PageTarget<'_>, link: &str) -> std::result::Result<Option<
             ["api", "chatsvc", region, "v1", rest @ ..] if !region.is_empty() => rest,
             _ => return Err(shape()),
         }
-    } else if host.ends_with(REGIONAL_HOST_SUFFIX) && host.len() > REGIONAL_HOST_SUFFIX.len() {
+    } else if REGIONAL_HOST_SUFFIXES
+        .iter()
+        .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
+    {
         match segments.as_slice() {
             ["v1", rest @ ..] => rest,
             _ => return Err(shape()),
