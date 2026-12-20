@@ -8,9 +8,9 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 | Upstream PR | Isolated branch and head revision | What the fork includes |
 | --- | --- | --- |
-| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `fd98a45f` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
-| [#1128 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1128) · [Issue #260](https://github.com/danieldaeschle/rusty-teams/issues/260) | [`fix/folded-screen-share-260`](https://github.com/ocdi/rusty-teams/tree/fix/folded-screen-share-260) · `06811ec6` | Preserve negotiated screen positions, avoid duplicate media and track IDs, and limit expansion to 64 extra sections per offer. [Community success report](https://github.com/danieldaeschle/rusty-teams/issues/260#issuecomment-7832119025); exact call sequence and answer count after a reduced offer remain unconfirmed. |
-| [#1203 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1203) | [`fix/channel-history-loading`](https://github.com/ocdi/rusty-teams/tree/fix/channel-history-loading) · `57a50567` | Keep newest-first feeds anchored when a long thread leaves the history loader visible. [Fix](https://github.com/ocdi/rusty-teams/commit/33b536a9) · [Regression: one page on fill and one after End](https://github.com/ocdi/rusty-teams/commit/dd151e63) |
+| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `2a6f5fb6` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
+| [#1128 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1128) · [Issue #260](https://github.com/danieldaeschle/rusty-teams/issues/260) | [`fix/folded-screen-share-260`](https://github.com/ocdi/rusty-teams/tree/fix/folded-screen-share-260) · `1c01251c` | Preserve negotiated screen positions, avoid duplicate media and track IDs, and limit expansion to 64 extra sections per offer. [Community success report](https://github.com/danieldaeschle/rusty-teams/issues/260#issuecomment-7832119025); exact call sequence and answer count after a reduced offer remain unconfirmed. |
+| [#1203 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1203) | [`fix/channel-history-loading`](https://github.com/ocdi/rusty-teams/tree/fix/channel-history-loading) · `ba171397` | Keep newest-first feeds anchored when a long thread leaves the history loader visible. [Fix](https://github.com/ocdi/rusty-teams/commit/33b536a9) · [Regression: one page on fill and one after End](https://github.com/ocdi/rusty-teams/commit/dd151e63) |
 
 **Local screen-share simulation:** Run `cargo t screen_loopback -- --ignored` manually. [Two local WebRTC peers](crates/calling/src/call/tests/screen_loopback.rs) send H.264 frames through a simulated direct-to-mixer transition, Hold, Resume and a presenter change. The test checks decoded pixels at `VideoHub`. The mixer signaling and roster are synthetic; live Teams behavior and window rendering still need verification.
 
@@ -55,6 +55,8 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 ## Updating this page
 
+Keep **Allow edits by maintainers** enabled on each upstream PR. Check `maintainerCanModify` on open PRs and fetch the branch before editing so maintainer pushes are preserved.
+
 After integrating a fix or changing a PR, refresh the date, branch revision and status. Move merged work to the last table. Earlier `feat/*` branches are development snapshots; use the PR head listed above for review fixes.
 
 ```sh
@@ -63,5 +65,5 @@ git merge-base main upstream/main
 git diff --stat upstream/main...main
 git ls-remote --heads origin
 gh pr list -R danieldaeschle/rusty-teams --author ocdi --state all --limit 100 \
-  --json number,title,state,url,headRefName,headRefOid
+  --json number,title,state,url,headRefName,headRefOid,maintainerCanModify
 ```
