@@ -1,5 +1,6 @@
 //! Real libwebrtc peers and receive pipeline; only Teams signaling and the
 //! mixer roster are simulated. No account, display capture or relay required.
+//! Run manually with `cargo t screen_loopback -- --ignored`.
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -193,6 +194,7 @@ async fn negotiate(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+#[ignore = "manual H.264 and ICE loopback; run cargo t screen_loopback -- --ignored"]
 async fn screen_loopback_survives_mixer_reoffer_hold_resume_and_new_presenter() {
     let factory = crate::devices::shared_factory();
     let sender = factory
