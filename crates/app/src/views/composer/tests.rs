@@ -376,6 +376,30 @@ mod keys {
         typist
     }
 
+    #[gpui_kit::test]
+    fn clicking_the_channel_editor_focuses_it_for_mentions(cx: &mut TestAppContext) {
+        let (handle, composer) = demo_composer(cx);
+        let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+        visual.update(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_conversation("demo-channel-1-1", window, cx);
+                assert!(!composer.has_focus(window, cx));
+            });
+            window.render_frame(cx);
+        });
+        let input = visual
+            .debug_bounds(super::super::COMPOSER_INPUT_TAG)
+            .unwrap();
+        visual.simulate_click(input.center(), Default::default());
+        visual.run_until_parked();
+        visual.update(|window, cx| {
+            assert!(composer.read(cx).has_focus(window, cx));
+            window.input("@", cx);
+        });
+        visual.run_until_parked();
+        assert!(composer.read_with(&visual, |composer, _| composer.popup.is_some()));
+    }
+
     fn png_bytes(side: u32) -> Vec<u8> {
         let mut bytes = Vec::new();
         image::RgbaImage::new(side, side)
