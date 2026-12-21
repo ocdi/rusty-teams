@@ -1,6 +1,6 @@
 # Rusty Teams fork status
 
-**2026-12-21 · 2 open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `21a1c23c`](https://github.com/danieldaeschle/rusty-teams/commit/21a1c23c).
+**2026-12-21 · 3 open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `21a1c23c`](https://github.com/danieldaeschle/rusty-teams/commit/21a1c23c).
 
 Use `main` to run the combined client. Use the linked **isolated branch** to test or update one upstream PR. Its commit IDs can differ from `main` because fixes are integrated separately. [Live upstream PR list](https://github.com/danieldaeschle/rusty-teams/pulls?q=is%3Apr+author%3Aocdi).
 
@@ -8,6 +8,7 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 | Upstream PR | Isolated branch and head revision | What the fork includes |
 | --- | --- | --- |
+| [#1268 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1268) | [`fix/command-waker-lifetime`](https://github.com/ocdi/rusty-teams/tree/fix/command-waker-lifetime) · `da75620e` | [Keep parallel layout tests from waking each other](https://github.com/ocdi/rusty-teams/commit/219a6741) when replacing the notification center. [Linux failure on #1128](https://github.com/danieldaeschle/rusty-teams/actions/runs/50675208229/job/156368130221) |
 | [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `fb210b1b` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
 | [#1128 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1128) · [Issue #260](https://github.com/danieldaeschle/rusty-teams/issues/260) | [`fix/folded-screen-share-260`](https://github.com/ocdi/rusty-teams/tree/fix/folded-screen-share-260) · `e67e72cc` | Preserve negotiated screen positions, avoid duplicate media and track IDs, and limit expansion to 64 extra sections per offer. [Linux rerun requested](https://github.com/danieldaeschle/rusty-teams/pull/1128#issuecomment-7898615862). [Community success report](https://github.com/danieldaeschle/rusty-teams/issues/260#issuecomment-7832119025); exact call sequence and answer count after a reduced offer remain unconfirmed. |
 
@@ -21,7 +22,6 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
-| Keep the notification center’s last command sender on its own thread. A replacement center can otherwise wake a retired GPUI scheduler during parallel layout tests. | [`fix/command-waker-lifetime`](https://github.com/ocdi/rusty-teams/tree/fix/command-waker-lifetime) · `da75620e` | No PR · [Linux failure on #1128](https://github.com/danieldaeschle/rusty-teams/actions/runs/50675208229/job/156368130221) | [Ownership fix and regression tests](https://github.com/ocdi/rusty-teams/commit/219a6741) |
 | Bind `teams --toggle-mute` to a desktop shortcut to toggle the active call's microphone without raising Teams or changing system mute. | — | Fork only | [Setup and design](docs/decisions/ocdi-0006-background-mute.md) |
 | Complete Slovak translations for nine emoji categories and 16 fork labels. | — | No PR | [ac9bd0c9](https://github.com/ocdi/rusty-teams/commit/ac9bd0c9) |
 | Bring the current meeting forward from the tray or a matching Join action. | [Prototype](https://github.com/ocdi/rusty-teams/tree/feature/live-meeting-banner) | Fork only; #1202 covers the banner and Teams list | [Window focus](https://github.com/ocdi/rusty-teams/commit/7a920fef) |
