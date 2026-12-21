@@ -21,6 +21,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
+| Keep the notification center’s last command sender on its own thread. A replacement center can otherwise wake a retired GPUI scheduler during parallel layout tests. | [`fix/command-waker-lifetime`](https://github.com/ocdi/rusty-teams/tree/fix/command-waker-lifetime) · `da75620e` | No PR · [Linux failure on #1128](https://github.com/danieldaeschle/rusty-teams/actions/runs/50675208229/job/156368130221) | [Ownership fix and regression tests](https://github.com/ocdi/rusty-teams/commit/219a6741) |
 | Bind `teams --toggle-mute` to a desktop shortcut to toggle the active call's microphone without raising Teams or changing system mute. | — | Fork only | [Setup and design](docs/decisions/ocdi-0006-background-mute.md) |
 | Complete Slovak translations for nine emoji categories and 16 fork labels. | — | No PR | [ac9bd0c9](https://github.com/ocdi/rusty-teams/commit/ac9bd0c9) |
 | Bring the current meeting forward from the tray or a matching Join action. | [Prototype](https://github.com/ocdi/rusty-teams/tree/feature/live-meeting-banner) | Fork only; #1202 covers the banner and Teams list | [Window focus](https://github.com/ocdi/rusty-teams/commit/7a920fef) |
