@@ -272,17 +272,21 @@ impl Composer {
         let graph::MentionTarget::User { user_id } = &mention.target else {
             return false;
         };
-        let mut names = mention.text.split_whitespace();
-        let (Some(first), Some(_)) = (names.next(), names.next()) else {
+        let Some((remaining, _)) = mention.text.trim().rsplit_once(char::is_whitespace) else {
             return false;
         };
+        let remaining = remaining.trim_end();
 
         // Undo restores the original token, so keep its full-name metadata intact.
-        let shortened = MentionInput::user(user_id, first);
-        let range = span.range().start..cursor;
+        let shortened = MentionInput::user(user_id, remaining);
+        // Keep the separator if there is more text after the caret.
+        let mut range = span.range();
+        if cursor == state.value().len() {
+            range.end = cursor;
+        }
         self.mention_counter += 1;
         let id = format!("mention-{}", self.mention_counter);
-        let token = InlineToken::new(id.clone(), format!("@{first}"));
+        let token = InlineToken::new(id.clone(), format!("@{remaining}"));
         let replaced = self.input.update(cx, |state, cx| {
             state
                 .replace_range_with_token(range, token, window, cx)
