@@ -10,7 +10,9 @@ use super::POPUP_GAP;
 use super::POPUP_PADDING;
 use super::POPUP_ROW_HEIGHT;
 use super::POPUP_WIDTH;
+use super::slash::{HEADER_HEIGHT, label};
 
+use super::super::add_people_dialog::open_add_people;
 use super::super::avatar::{person_avatar, square_avatar};
 use super::super::widgets::symbol;
 use crate::data::Directory;
@@ -18,11 +20,14 @@ use crate::i18n::{tr, tr_with};
 use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::title_bar::TITLE_BAR_HEIGHT;
+use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, input::InlineToken, v_flex};
 use std::ops::Range;
 use teams_core::{MentionCandidate, OBJECT_MARK};
 
-const SUGGESTIONS_HEIGHT: f32 = 28.;
+const GROUP_KIND: &str = "group";
+/// The "Add someone" row stays in view below them.
+const VISIBLE_CANDIDATES: usize = 6;
 
 pub fn active_mention(
     text: &str,
@@ -71,7 +76,7 @@ pub(super) fn candidate_subtitle(candidate: &MentionCandidate) -> String {
             ),
             None => tr("composer.mention.tag"),
         },
-        MentionCandidate::Everyone { .. } => String::new(),
+        MentionCandidate::Everyone { .. } => tr("composer.mention.everyone"),
     }
 }
 
@@ -145,21 +150,25 @@ impl Composer {
         if unchanged {
             return;
         }
-        // Keep matching suggestions selectable while typing, but never accept a
-        // stale person from a shorter query while the next lookup is pending.
-        let mut candidates = self
+        let (mut candidates, add_someone) = self
             .popup
             .take()
             .filter(|popup| popup.range.start == range.start && query.starts_with(&popup.query))
-            .map(|popup| popup.candidates)
+            .map(|popup| (popup.candidates, popup.add_someone))
             .unwrap_or_default();
-        let needle = query.to_lowercase();
-        candidates.retain(|candidate| candidate.display_name().to_lowercase().contains(&needle));
+        // Enter before the lookup answers must not pick someone the new text rules out.
+        candidates.retain(|candidate| candidate.matches(&query));
         self.popup = Some(MentionPopup {
             range,
             query: query.clone(),
+            // Nor everyone, when the text only happens to fit that word.
+            highlighted: candidates
+                .first()
+                .is_some_and(|candidate| !matches!(candidate, MentionCandidate::Everyone { .. }))
+                .then_some(0),
             candidates,
-            highlighted: 0,
+            add_someone,
+            scroll: ScrollHandle::new(),
         });
         self.request_candidates(query, cx);
     }
@@ -203,19 +212,55 @@ impl Composer {
         candidates: Vec<MentionCandidate>,
         cx: &mut Context<Self>,
     ) {
+        let add_someone = self.can_add_someone(cx);
         let Some(popup) = self.popup.as_mut().filter(|popup| popup.query == query) else {
             return;
         };
+        // A late answer must not move the highlight off the row the user picked by key.
+        let on_add_row = popup.highlighted == Some(popup.candidates.len());
+        popup.highlighted = if on_add_row && add_someone {
+            Some(candidates.len())
+        } else {
+            (!candidates.is_empty()).then_some(0)
+        };
         popup.candidates = candidates;
-        popup.highlighted = 0;
+        popup.add_someone = add_someone;
+        popup.scroll_to_highlighted();
         cx.notify();
+    }
+    /// Group chats only, for their members, like "Add people" in the member list.
+    fn can_add_someone(&self, cx: &App) -> bool {
+        let state = self.app.read(cx);
+        let Some(me) = state.directory.me.as_ref() else {
+            return false;
+        };
+        state.sidebar.chats.iter().any(|chat| {
+            Some(&chat.id) == self.conversation_id.as_ref()
+                && chat.kind == GROUP_KIND
+                && chat
+                    .members
+                    .iter()
+                    .any(|member| member.user_id.as_deref() == Some(me.user_id.as_str()))
+        })
     }
     pub(super) fn accept_mention(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(popup) = self.popup.take() else {
             return;
         };
         self.lookup = None;
-        let Some(candidate) = popup.candidates.get(popup.highlighted) else {
+        let Some(row) = popup.highlighted else {
+            return;
+        };
+        let Some(candidate) = popup.candidates.get(row) else {
+            if popup.add_someone
+                && let Some(chat_id) = self.conversation_id.clone()
+            {
+                // An open IME composition would replace its text again after the dialog.
+                self.input
+                    .update(cx, |state, cx| state.unmark_text(window, cx));
+                open_add_people(&self.app, &chat_id, false, window, cx);
+            }
+            cx.notify();
             return;
         };
         self.mention_counter += 1;
@@ -306,27 +351,35 @@ impl Composer {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let popup = self
-            .popup
-            .as_ref()
-            .filter(|popup| !popup.candidates.is_empty())?;
+        let popup = self.popup.as_ref().filter(|popup| popup.row_count() > 0)?;
         let at_sign = popup.range.start..popup.range.start + 1;
         let anchor = self.input.read(cx).range_to_bounds(&at_sign);
         if anchor.is_none() {
             window.request_animation_frame();
         }
-        let popup_height = popup.candidates.len() as f32 * POPUP_ROW_HEIGHT
-            + 2. * POPUP_PADDING
-            + SUGGESTIONS_HEIGHT;
+        let visible_rows = popup.candidates.len().min(VISIBLE_CANDIDATES) as f32;
+        let add_row_count = f32::from(u8::from(popup.add_someone));
+        let popup_height =
+            HEADER_HEIGHT + (visible_rows + add_row_count) * POPUP_ROW_HEIGHT + 2. * POPUP_PADDING;
         let directory = &self.app.read(cx).directory;
-        let rows = popup
-            .candidates
-            .iter()
+        let people = popup.candidates.iter().map(|candidate| {
+            (
+                candidate_avatar(candidate, directory),
+                candidate.display_name().to_owned(),
+                candidate_subtitle(candidate),
+            )
+        });
+        let add_someone = popup.add_someone.then(|| {
+            (
+                symbol_avatar("person_add", theme::surface_raised(), theme::text()),
+                tr("composer.mention.add_someone"),
+                String::new(),
+            )
+        });
+        let mut rows: Vec<_> = people
+            .chain(add_someone)
             .enumerate()
-            .map(|(index, candidate)| {
-                let name = candidate.display_name().to_owned();
-                let avatar = candidate_avatar(candidate, directory);
-                let subtitle = candidate_subtitle(candidate);
+            .map(|(index, (avatar, name, subtitle))| {
                 h_flex()
                     .id(ElementId::Name(format!("mention-row-{index}").into()))
                     .mx(px(6.))
@@ -337,7 +390,7 @@ impl Composer {
                     .items_center()
                     .rounded(px(6.))
                     .cursor_pointer()
-                    .when(index == popup.highlighted, |row| {
+                    .when(Some(index) == popup.highlighted, |row| {
                         row.bg(theme::popup_hover())
                     })
                     .hover(|row| row.bg(theme::popup_hover()))
@@ -351,7 +404,10 @@ impl Composer {
                                     .truncate()
                                     .text_size(px(13.5))
                                     .when(
-                                        matches!(candidate, MentionCandidate::Tag { .. }),
+                                        matches!(
+                                            popup.candidates.get(index),
+                                            Some(MentionCandidate::Tag { .. })
+                                        ),
                                         |name| name.font_weight(FontWeight::SEMIBOLD),
                                     )
                                     .text_color(theme::text())
@@ -369,11 +425,13 @@ impl Composer {
                     )
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if let Some(popup) = this.popup.as_mut() {
-                            popup.highlighted = index;
+                            popup.highlighted = Some(index);
                         }
                         this.accept_mention(window, cx);
                     }))
-            });
+            })
+            .collect();
+        let add_row = popup.add_someone.then(|| rows.pop()).flatten();
         let panel = v_flex()
             .id("mention-popup")
             .debug_selector(|| MENTION_POPUP_TAG.into())
@@ -383,14 +441,28 @@ impl Composer {
             .flyout_surface()
             .occlude()
             .child(
-                h_flex()
-                    .h(px(SUGGESTIONS_HEIGHT))
-                    .px(px(12.))
-                    .text_size(px(13.))
-                    .text_color(theme::text_muted())
-                    .child(tr("composer.mention.suggestions")),
+                div()
+                    .px(px(4.))
+                    .child(label(tr("composer.mention.suggestions"))),
             )
-            .children(rows);
+            .when(!rows.is_empty(), |panel| {
+                panel.child(
+                    // `overflow_y_scrollbar` wraps the rows in one child, which
+                    // `scroll_to_item` cannot tell apart.
+                    div()
+                        .relative()
+                        .child(
+                            v_flex()
+                                .id("mention-rows")
+                                .max_h(px(visible_rows * POPUP_ROW_HEIGHT))
+                                .overflow_y_scroll()
+                                .track_scroll(&popup.scroll)
+                                .children(rows),
+                        )
+                        .vertical_scrollbar(&popup.scroll),
+                )
+            })
+            .children(add_row);
         let Some(anchor) = anchor else {
             return Some(
                 div()

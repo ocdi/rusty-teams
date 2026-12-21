@@ -59,6 +59,11 @@ pub enum ActivityPanelEvent {
         message_id: String,
         activity_id: Option<String>,
     },
+    /// A calendar item: Teams opens the event in its own calendar, not the link.
+    OpenEvent {
+        start: chrono::DateTime<chrono::Utc>,
+        subjects: Vec<String>,
+    },
 }
 
 pub struct ActivityPanel {
@@ -148,11 +153,22 @@ impl ActivityPanel {
                 .messages_by_id(&entry.conversation_id, std::slice::from_ref(reply_id))
                 .is_ok_and(|found| !found.is_empty())
         });
-        cx.emit(ActivityPanelEvent::Open {
-            conversation_id: entry.conversation_id.clone(),
-            message_id: stored_reply.unwrap_or_else(|| entry.message_id.clone()),
-            activity_id: Some(id.to_owned()),
-        });
+        let calendar_item = entry
+            .calendar_event()
+            .filter(|_| self.app.read(cx).calendar_available());
+        let event = match calendar_item {
+            Some((start, subjects)) => ActivityPanelEvent::OpenEvent { start, subjects },
+            None => ActivityPanelEvent::Open {
+                conversation_id: entry.conversation_id.clone(),
+                message_id: stored_reply.unwrap_or_else(|| entry.message_id.clone()),
+                activity_id: Some(id.to_owned()),
+            },
+        };
+        if matches!(event, ActivityPanelEvent::OpenEvent { .. }) {
+            self.activity
+                .update(cx, |activity, cx| activity.mark_read(id, cx));
+        }
+        cx.emit(event);
     }
 
     fn filter_pill(&self, filter: Filter, cx: &mut Context<Self>) -> impl IntoElement {
