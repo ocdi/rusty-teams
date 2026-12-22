@@ -312,13 +312,36 @@ mod keys {
         let outgoing = typist.outgoing();
         assert_eq!(
             outgoing.mentions,
-            [teams_core::MentionInput::tag("demo-tag-design", "Designers")
-                .at_offset(&outgoing.draft, 0)
-                .unwrap()]
+            [
+                teams_core::MentionInput::tag("demo-tag-design", "Designers")
+                    .at_offset(&outgoing.draft, 0)
+                    .unwrap()
+            ]
         );
         let (html, placed) = teams_core::apply_mentions(&outgoing.html(), &outgoing.mentions);
         assert_eq!(html, r#"<at id="0">Designers</at>"#);
         assert_eq!(placed.len(), 1);
+    }
+
+    #[gpui_kit::test]
+    fn chat_focus_skips_channel_mention_prefetch(cx: &mut TestAppContext) {
+        let (handle, composer) = demo_composer(cx);
+        let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+        visual.update(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.app.update(cx, |state, _| {
+                    state.selection = Some(crate::app_state::Selection::Chat("chat".into()))
+                });
+                composer.set_conversation("chat", window, cx);
+                composer.focus(window, cx);
+                composer
+                    .input
+                    .update(cx, |_, cx| cx.emit(super::super::InputEvent::Focus));
+            });
+            window.render_frame(cx);
+        });
+        visual.run_until_parked();
+        assert!(composer.read_with(&visual, |composer, _| composer.prefetched_channel.is_none()));
     }
 
     #[gpui_kit::test]
@@ -327,6 +350,11 @@ mod keys {
         let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
         visual.update(|window, cx| {
             composer.update(cx, |composer, cx| {
+                composer.app.update(cx, |state, _| {
+                    state.selection = Some(crate::app_state::Selection::Channel(
+                        "demo-channel-1-1".into(),
+                    ))
+                });
                 composer.set_conversation("demo-channel-1-1", window, cx);
                 assert!(!composer.has_focus(window, cx));
             });
@@ -336,9 +364,22 @@ mod keys {
             .debug_bounds(super::super::COMPOSER_INPUT_TAG)
             .unwrap();
         visual.simulate_click(input.center(), Default::default());
+        // GPUI's test window reports is_active() == false, so send the
+        // input event emitted by a focused textarea in an active window.
+        visual.update(|_, cx| {
+            composer
+                .read(cx)
+                .input
+                .clone()
+                .update(cx, |_, cx| cx.emit(super::super::InputEvent::Focus));
+        });
         visual.run_until_parked();
         visual.update(|window, cx| {
             assert!(composer.read(cx).has_focus(window, cx));
+            assert_eq!(
+                composer.read(cx).prefetched_channel.as_deref(),
+                Some("demo-channel-1-1")
+            );
             window.input("@", cx);
         });
         visual.run_until_parked();
