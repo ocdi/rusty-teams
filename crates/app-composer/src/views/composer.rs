@@ -156,6 +156,7 @@ struct MentionPopup {
     add_someone: bool,
     /// `None` while nobody matches: Enter then sends the message, the arrow keys reach the row.
     highlighted: Option<usize>,
+    displaced: bool,
     scroll: ScrollHandle,
 }
 
@@ -1090,13 +1091,14 @@ impl Composer {
 
     /// No row is picked yet, but the lookup for the typed name is still running.
     fn mention_is_pending(&self) -> bool {
-        self.popup
-            .as_ref()
-            .is_some_and(|popup| popup.highlighted.is_none())
-            && self
-                .lookup
-                .as_ref()
-                .is_some_and(|lookup| !lookup.is_ready())
+        self.popup.as_ref().is_some_and(|popup| {
+            popup.highlighted.is_none()
+                && (popup.displaced
+                    || self
+                        .lookup
+                        .as_ref()
+                        .is_some_and(|lookup| !lookup.is_ready()))
+        })
     }
 
     fn popup_takes_enter(&self) -> bool {

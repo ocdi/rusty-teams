@@ -1270,6 +1270,41 @@ async fn channel_mentions_restore_known_names_only_for_confirmed_member_ids() {
 }
 
 #[tokio::test(start_paused = true)]
+async fn channel_mentions_deliver_the_final_roster_to_a_replacement_query() {
+    use std::time::Duration;
+    let mut fake = Fake::default();
+    fake.roster_delay = Duration::from_secs(8);
+    let fake = Arc::new(fake);
+    let engine = channel_engine(&fake).await;
+    *fake.channel_roster.lock().unwrap() = Some(vec![
+        serde_json::from_value(json!({"userId":"quiet","displayName":"Design Studio"})).unwrap(),
+    ]);
+    let (sender, preview) = tokio::sync::oneshot::channel();
+    let first = engine.mention_candidates(CHANNEL, "d", 8);
+    let current = engine.mention_candidates_with_preview(CHANNEL, "des", 8, Some(sender));
+    let started = tokio::time::Instant::now();
+    let check = async {
+        let rows = preview.await.unwrap();
+        assert_eq!(started.elapsed(), Duration::from_secs(3));
+        assert!(matches!(rows.as_slice(), [MentionCandidate::Tag { .. }]));
+    };
+    let (_, final_rows, _) = tokio::join!(biased; first, current, check);
+    assert!(
+        final_rows
+            .unwrap()
+            .iter()
+            .any(|row| row.to_mention() == MentionInput::user("quiet", "Design Studio"))
+    );
+    assert_eq!(
+        fake.calls()
+            .iter()
+            .filter(|c| c.starts_with("roster "))
+            .count(),
+        1
+    );
+}
+
+#[tokio::test(start_paused = true)]
 async fn channel_mention_prefetch_retries_partial_names_after_fifteen_seconds() {
     let fake = Arc::new(Fake::default());
     let engine = channel_engine(&fake).await;
