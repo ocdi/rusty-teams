@@ -469,6 +469,9 @@ impl Composer {
         cx: &mut Context<Self>,
     ) {
         cx.notify();
+        if matches!(event, InputEvent::Focus) {
+            self.prefetch_mentions(cx);
+        }
         if matches!(event, InputEvent::Focus | InputEvent::Change) {
             self.table_selection = None;
         }

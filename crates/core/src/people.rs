@@ -1,4 +1,5 @@
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use base64::{Engine as _, engine::general_purpose::STANDARD};
@@ -17,7 +18,8 @@ const DIRECTORY_CACHE_TTL: Duration = Duration::from_secs(300);
 const DIRECTORY_CACHE_MAX_QUERIES: usize = 64;
 const DIRECTORY_MIN_QUERY_CHARS: usize = 2;
 const RECENT_SENDERS_SCANNED: usize = 200;
-const TAG_CACHE_TTL: Duration = Duration::from_secs(300);
+const MENTION_CACHE_TTL: Duration = Duration::from_secs(300);
+const MENTION_RETRY: Duration = Duration::from_secs(15);
 /// People must not wait long for the list of apps on a slow connection.
 const CHAT_APPS_TIMEOUT: Duration = Duration::from_secs(3);
 const CHAT_APPS_TTL: Duration = Duration::from_secs(300);
@@ -130,20 +132,57 @@ impl MentionCandidate {
 }
 
 #[derive(Default)]
-pub(crate) struct TagCache {
-    entries: std::collections::HashMap<String, (Instant, Vec<Tag>)>,
+pub(crate) struct MentionCache {
+    teams: Lookup<Tag>,
+    channels: Lookup<MentionCandidate>,
 }
 
-impl TagCache {
-    fn get(&self, team_id: &str) -> Option<Vec<Tag>> {
-        let (stored_at, tags) = self.entries.get(team_id)?;
-        (stored_at.elapsed() < TAG_CACHE_TTL).then(|| tags.clone())
-    }
+type Lookup<T> = std::sync::Mutex<HashMap<String, Arc<tokio::sync::Mutex<LookupEntry<T>>>>>;
 
-    fn put(&mut self, team_id: &str, tags: Vec<Tag>) {
-        self.entries
-            .insert(team_id.to_owned(), (Instant::now(), tags));
+struct LookupEntry<T> {
+    expires: Instant,
+    items: Option<Arc<Vec<T>>>,
+}
+
+// Adjacent keystrokes can overlap. Share the in-flight request only within its team/channel.
+async fn lookup<T>(
+    cache: &Lookup<T>,
+    key: &str,
+    fetch: impl Future<Output = Result<Vec<T>>>,
+) -> Result<Option<Arc<Vec<T>>>> {
+    let entry = {
+        let mut cache = cache.lock().unwrap_or_else(|e| e.into_inner());
+        cache.retain(|_, item| {
+            Arc::strong_count(item) > 1
+                || item
+                    .try_lock()
+                    .is_ok_and(|item| item.expires > Instant::now())
+        });
+        cache
+            .entry(key.to_owned())
+            .or_insert_with(|| {
+                Arc::new(tokio::sync::Mutex::new(LookupEntry {
+                    expires: Instant::now(),
+                    items: None,
+                }))
+            })
+            .clone()
+    };
+    let mut entry = entry.lock().await;
+    if Instant::now() >= entry.expires {
+        match fetch.await {
+            Ok(items) => {
+                entry.items = Some(Arc::new(items));
+                entry.expires = Instant::now() + MENTION_CACHE_TTL;
+            }
+            Err(error) => {
+                entry.items = None;
+                entry.expires = Instant::now() + MENTION_RETRY;
+                return Err(error);
+            }
+        }
     }
+    Ok(entry.items.clone())
 }
 
 pub(crate) struct DirectoryCache {
@@ -187,15 +226,17 @@ impl<R: Remote> SyncEngine<R> {
         Ok(users)
     }
 
-    /// The team's tags, cached in memory for five minutes per team; a failed load is cached as no tags.
+    /// The team's tags, cached in memory for five minutes with a short retry after failures.
     pub async fn team_tags(&self, team_id: &str) -> Result<Vec<Tag>> {
-        if let Some(cached) = self.tag_lock().get(team_id) {
-            return Ok(cached);
-        }
-        let tags = self.load_team_tags(team_id).await;
-        self.tag_lock()
-            .put(team_id, tags.as_ref().cloned().unwrap_or_default());
-        tags
+        Ok(lookup(
+            &self.mention_cache.teams,
+            team_id,
+            self.load_team_tags(team_id),
+        )
+        .await?
+        .as_deref()
+        .cloned()
+        .unwrap_or_default())
     }
 
     async fn load_team_tags(&self, team_id: &str) -> Result<Vec<Tag>> {
@@ -288,6 +329,30 @@ impl<R: Remote> SyncEngine<R> {
         Ok(candidates)
     }
 
+    /// Warm the same in-flight lookups used by the picker without ranking
+    /// suggestions or scanning messages until the user actually types @.
+    pub async fn prefetch_channel_mentions(&self, channel: &str) {
+        if let Ok(Some(record)) = self.store.channel(channel) {
+            self.channel_mention_sources(&record.team_id, channel).await;
+        }
+    }
+
+    async fn channel_mention_sources(
+        &self,
+        team: &str,
+        channel: &str,
+    ) -> (Vec<Tag>, Option<Arc<Vec<MentionCandidate>>>) {
+        let (tags, roster) = tokio::join!(
+            self.team_tags(team),
+            lookup(
+                &self.mention_cache.channels,
+                channel,
+                self.channel_roster_candidates(team, channel),
+            )
+        );
+        (tags.unwrap_or_default(), roster.ok().flatten())
+    }
+
     async fn channel_roster_candidates(
         &self,
         team: &str,
@@ -346,11 +411,7 @@ impl<R: Remote> SyncEngine<R> {
         me: &str,
         limit: usize,
     ) -> Result<Vec<MentionCandidate>> {
-        let (tags, roster) = tokio::join!(
-            self.team_tags(team),
-            self.channel_roster_candidates(team, channel)
-        );
-        let tags = tags.unwrap_or_default();
+        let (tags, roster) = self.channel_mention_sources(team, channel).await;
         let recent: Vec<_> = self
             .local_people(channel)?
             .into_iter()
@@ -594,12 +655,6 @@ impl<R: Remote> SyncEngine<R> {
         Ok(channel.into_iter().chain(team))
     }
 
-    fn tag_lock(&self) -> std::sync::MutexGuard<'_, TagCache> {
-        self.tag_cache
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-    }
-
     fn directory_lock(&self) -> std::sync::MutexGuard<'_, DirectoryCache> {
         self.directory_cache
             .lock()
@@ -824,6 +879,59 @@ mod tests {
             "",
         );
         assert_eq!(names(ranked), ["B", "A"]);
+    }
+
+    #[tokio::test]
+    async fn typing_while_channel_mentions_prefetch_shares_the_pending_lookup() {
+        let cache = Lookup::<u32>::default();
+        let (send, receive) = tokio::sync::oneshot::channel();
+        let prefetch = lookup(&cache, "channel", async {
+            Ok(vec![receive.await.unwrap()])
+        });
+        let typing = lookup(&cache, "channel", async {
+            panic!("duplicate roster request")
+        });
+        tokio::pin!(prefetch, typing);
+        tokio::select! {
+            biased;
+            _ = &mut prefetch => panic!("prefetch should wait for the roster"),
+            _ = &mut typing => panic!("typing should wait for prefetch"),
+            _ = std::future::ready(()) => {}
+        }
+        send.send(42).unwrap();
+        let (first, second) = tokio::join!(prefetch, typing);
+        let first = first.unwrap().unwrap();
+        assert_eq!(first.as_slice(), &[42]);
+        assert!(Arc::ptr_eq(&first, &second.unwrap().unwrap()));
+    }
+
+    #[tokio::test]
+    async fn failed_mention_lookup_backs_off_then_retries_independently_of_other_teams() {
+        let cache = Lookup::<u32>::default();
+        let unavailable = async { Err(crate::Error::Unsupported("tags")) };
+        assert!(lookup(&cache, "one", unavailable).await.is_err());
+        assert!(
+            lookup(&cache, "one", async { panic!("retried too soon") })
+                .await
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(
+            lookup(&cache, "two", async { Ok(vec![2]) })
+                .await
+                .unwrap()
+                .unwrap()[0],
+            2
+        );
+        let first = cache.lock().unwrap()["one"].clone();
+        first.lock().await.expires = Instant::now();
+        assert_eq!(
+            lookup(&cache, "one", async { Ok(vec![1]) })
+                .await
+                .unwrap()
+                .unwrap()[0],
+            1
+        );
     }
 
     #[test]

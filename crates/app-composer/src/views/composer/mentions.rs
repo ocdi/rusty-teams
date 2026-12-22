@@ -140,6 +140,21 @@ fn candidate_key(candidate: &MentionCandidate) -> &str {
 }
 
 impl Composer {
+    pub(super) fn prefetch_mentions(&self, cx: &App) {
+        let state = self.app.read(cx);
+        // The channel feed takes focus while reading. Only warm the roster
+        // when the post or reply editor gains focus, never for a chat.
+        if let Some(crate::app_state::Selection::Channel(channel)) = &state.selection
+            && self.conversation_id.as_ref() == Some(channel)
+            && let Some(engine) = state.engine.clone()
+        {
+            let channel = channel.clone();
+            drop(runtime::spawn(async move {
+                engine.prefetch_channel_mentions(&channel).await;
+            }));
+        }
+    }
+
     pub(super) fn person_mention_ranges<'a>(
         &'a self,
         cx: &'a App,
