@@ -377,11 +377,34 @@ mod keys {
     }
 
     #[gpui_kit::test]
+    fn chat_focus_skips_channel_mention_prefetch(cx: &mut TestAppContext) {
+        let (handle, composer) = demo_composer(cx);
+        let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+        visual.update(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.app.update(cx, |state, _| {
+                    state.selection = Some(crate::app_state::Selection::Chat("chat".into()))
+                });
+                composer.set_conversation("chat", window, cx);
+                composer.focus(window, cx);
+            });
+            window.render_frame(cx);
+        });
+        visual.run_until_parked();
+        assert!(composer.read_with(&visual, |composer, _| composer.prefetched_channel.is_none()));
+    }
+
+    #[gpui_kit::test]
     fn clicking_the_channel_editor_focuses_it_for_mentions(cx: &mut TestAppContext) {
         let (handle, composer) = demo_composer(cx);
         let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
         visual.update(|window, cx| {
             composer.update(cx, |composer, cx| {
+                composer.app.update(cx, |state, _| {
+                    state.selection = Some(crate::app_state::Selection::Channel(
+                        "demo-channel-1-1".into(),
+                    ))
+                });
                 composer.set_conversation("demo-channel-1-1", window, cx);
                 assert!(!composer.has_focus(window, cx));
             });
@@ -394,6 +417,10 @@ mod keys {
         visual.run_until_parked();
         visual.update(|window, cx| {
             assert!(composer.read(cx).has_focus(window, cx));
+            assert_eq!(
+                composer.read(cx).prefetched_channel.as_deref(),
+                Some("demo-channel-1-1")
+            );
             window.input("@", cx);
         });
         visual.run_until_parked();
