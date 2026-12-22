@@ -387,6 +387,9 @@ mod keys {
                 });
                 composer.set_conversation("chat", window, cx);
                 composer.focus(window, cx);
+                composer
+                    .input
+                    .update(cx, |_, cx| cx.emit(super::super::InputEvent::Focus));
             });
             window.render_frame(cx);
         });
@@ -414,6 +417,15 @@ mod keys {
             .debug_bounds(super::super::COMPOSER_INPUT_TAG)
             .unwrap();
         visual.simulate_click(input.center(), Default::default());
+        // GPUI's test window reports is_active() == false, so send the
+        // input event emitted by a focused textarea in an active window.
+        visual.update(|_, cx| {
+            composer
+                .read(cx)
+                .input
+                .clone()
+                .update(cx, |_, cx| cx.emit(super::super::InputEvent::Focus));
+        });
         visual.run_until_parked();
         visual.update(|window, cx| {
             assert!(composer.read(cx).has_focus(window, cx));

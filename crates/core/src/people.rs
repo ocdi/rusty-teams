@@ -174,10 +174,13 @@ async fn lookup<T>(
             })
             .clone()
     };
-    let mut entry = entry.lock().await;
+    // A picker waiting on prefetch can use the other source while a large
+    // roster continues paging. Only the owner runs the network request.
+    let Ok(mut entry) = tokio::time::timeout(Duration::from_secs(3), entry.lock()).await else {
+        return Ok(None);
+    };
     if Instant::now() >= entry.expires {
-        // A stalled source must not hold up the other source indefinitely.
-        match tokio::time::timeout(Duration::from_secs(3), fetch)
+        match tokio::time::timeout(Duration::from_secs(120), fetch)
             .await
             .unwrap_or(Err(Error::Unsupported("mention lookup timed out")))
         {
@@ -939,6 +942,23 @@ mod tests {
         let first = first.unwrap().unwrap();
         assert_eq!(first.as_slice(), &[42]);
         assert!(Arc::ptr_eq(&first, &second.unwrap().unwrap()));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn waiting_picker_does_not_cancel_slow_roster_prefetch() {
+        let cache = Lookup::<u32>::default();
+        let prefetch = lookup(&cache, "channel", async {
+            tokio::time::sleep(Duration::from_secs(8)).await;
+            Ok((42, MENTION_CACHE_TTL))
+        });
+        let picker = lookup(&cache, "channel", async { panic!("duplicate fetch") });
+        let (loaded, early) = tokio::join!(biased; prefetch, picker);
+        assert!(early.unwrap().is_none());
+        let later = lookup(&cache, "channel", async { panic!("lost roster") })
+            .await
+            .unwrap();
+        assert_eq!(loaded.unwrap().as_deref(), Some(&42));
+        assert_eq!(later.as_deref(), Some(&42));
     }
 
     #[tokio::test(start_paused = true)]
