@@ -2730,6 +2730,34 @@ two https://c.d"
     }
 
     #[gpui_kit::test]
+    fn a_late_channel_roster_refreshes_only_the_current_open_query(cx: &mut TestAppContext) {
+        let mut typist = typist(cx);
+        let composer = typist.composer.clone();
+        let channel = "demo-channel-1-1";
+        typist.act(|_, cx| {
+            composer.update(cx, |composer, _| {
+                composer.conversation_id = Some(channel.into())
+            })
+        });
+        typist.type_text("@Mar");
+        typist.act(|_, cx| {
+            composer.update(cx, |composer, cx| {
+                let popup = composer.popup.as_mut().unwrap();
+                let expected = popup.candidates.clone();
+                assert!(!expected.is_empty());
+                popup.candidates.clear();
+                composer.refresh_open_picker("other", cx);
+                assert!(composer.popup.as_ref().unwrap().candidates.is_empty());
+                composer.refresh_open_picker(channel, cx);
+                assert_eq!(composer.popup.as_ref().unwrap().candidates, expected);
+                composer.close_mention_popup();
+                composer.refresh_open_picker(channel, cx);
+                assert!(composer.popup.is_none());
+            })
+        });
+    }
+
+    #[gpui_kit::test]
     fn a_late_mention_answer_scrolls_to_the_row_it_highlights(cx: &mut TestAppContext) {
         let mut typist = typist(cx);
         let composer = typist.composer.clone();

@@ -140,7 +140,7 @@ fn candidate_key(candidate: &MentionCandidate) -> &str {
 }
 
 impl Composer {
-    pub(super) fn prefetch_mentions(&mut self, cx: &App) {
+    pub(super) fn prefetch_mentions(&mut self, cx: &mut Context<Self>) {
         let state = self.app.read(cx);
         // The channel feed takes focus while reading. Only warm the roster
         // when the post or reply editor gains focus, never for a chat.
@@ -155,9 +155,27 @@ impl Composer {
                 return;
             };
             let channel = channel.clone();
-            drop(runtime::spawn(async move {
+            let ready = runtime::spawn(async move {
                 engine.prefetch_channel_mentions(&channel).await;
-            }));
+                channel
+            });
+            cx.spawn(async move |this, cx| {
+                if let Ok(channel) = ready.await {
+                    this.update(cx, |this, cx| this.refresh_open_picker(&channel, cx))
+                        .ok();
+                }
+            })
+            .detach();
+        }
+    }
+
+    // The user can change the query, close the picker or switch conversations
+    // while a roster or installed-app lookup is running.
+    pub(super) fn refresh_open_picker(&mut self, conversation: &str, cx: &mut Context<Self>) {
+        if self.conversation_id.as_deref() == Some(conversation)
+            && let Some(popup) = &self.popup
+        {
+            self.request_candidates(popup.query.clone(), true, cx);
         }
     }
 
@@ -398,12 +416,7 @@ impl Composer {
             cx.spawn(async move |this, cx| {
                 if let Ok(true) = refreshed.await {
                     this.update(cx, |this, cx| {
-                        if this.conversation_id.as_deref() != Some(&conversation_id) {
-                            return;
-                        }
-                        if let Some(query) = this.popup.as_ref().map(|popup| popup.query.clone()) {
-                            this.request_candidates(query, true, cx);
-                        }
+                        this.refresh_open_picker(&conversation_id, cx)
                     })
                     .ok();
                 }
