@@ -2769,7 +2769,9 @@ two https://c.d"
     }
 
     #[gpui_kit::test]
-    fn a_late_channel_roster_refreshes_only_the_current_open_query(cx: &mut TestAppContext) {
+    fn enter_after_a_late_roster_displaces_a_mention_neither_picks_nor_sends(
+        cx: &mut TestAppContext,
+    ) {
         let mut typist = typist(cx);
         let composer = typist.composer.clone();
         let channel = "demo-channel-1-1";
@@ -2781,19 +2783,23 @@ two https://c.d"
         typist.type_text("@Mar");
         typist.act(|_, cx| {
             composer.update(cx, |composer, cx| {
-                let popup = composer.popup.as_mut().unwrap();
-                let expected = popup.candidates.clone();
-                assert!(!expected.is_empty());
-                popup.candidates.clear();
-                composer.refresh_open_picker("other", cx);
-                assert!(composer.popup.as_ref().unwrap().candidates.is_empty());
-                composer.refresh_open_picker(channel, cx);
-                assert_eq!(composer.popup.as_ref().unwrap().candidates, expected);
-                composer.close_mention_popup();
-                composer.refresh_open_picker(channel, cx);
-                assert!(composer.popup.is_none());
+                let popup = composer.popup.as_ref().unwrap();
+                assert_eq!(popup.highlighted, Some(0));
+                let query = popup.query.clone();
+                let replacement = teams_core::MentionCandidate::Channel {
+                    channel_id: "other".into(),
+                    name: "Marketing".into(),
+                };
+                composer.apply_candidates(&query, vec![replacement], true, cx);
+                assert!(composer.popup.as_ref().unwrap().highlighted.is_none());
             })
         });
+        typist.press("enter");
+        assert_eq!(typist.value(), "@Mar");
+        assert!(typist.cx.update(|cx| composer.read(cx).popup.is_some()));
+        typist.press("down");
+        typist.press("enter");
+        assert!(typist.value().contains("Marketing"));
     }
 
     #[gpui_kit::test]

@@ -138,6 +138,13 @@ pub(crate) struct MentionCache {
     channels: Lookup<Roster>,
 }
 
+#[derive(Default, Clone)]
+struct ChannelSources {
+    tags: Vec<Tag>,
+    roster: Option<Arc<Roster>>,
+    complete: bool,
+}
+
 enum Roster {
     Members(Vec<MentionCandidate>),
     Offline,
@@ -174,11 +181,7 @@ async fn lookup<T>(
             })
             .clone()
     };
-    // A picker waiting on prefetch can use the other source while a large
-    // roster continues paging. Only the owner runs the network request.
-    let Ok(mut entry) = tokio::time::timeout(Duration::from_secs(3), entry.lock()).await else {
-        return Ok(None);
-    };
+    let mut entry = entry.lock().await;
     if Instant::now() >= entry.expires {
         match tokio::time::timeout(Duration::from_secs(120), fetch)
             .await
@@ -286,12 +289,59 @@ impl<R: Remote> SyncEngine<R> {
         query: &str,
         limit: usize,
     ) -> Result<Vec<MentionCandidate>> {
+        self.mention_candidates_with_preview(conversation_id, query, limit, None)
+            .await
+    }
+
+    /// Keep the final answer attached to the current query, even when a
+    /// previous keystroke owns a slow roster request. Send at most one preview.
+    pub async fn mention_candidates_with_preview(
+        &self,
+        conversation_id: &str,
+        query: &str,
+        limit: usize,
+        preview: Option<tokio::sync::oneshot::Sender<Vec<MentionCandidate>>>,
+    ) -> Result<Vec<MentionCandidate>> {
         let conversation = self.resolve(conversation_id).await?;
         let query = normalized(query);
         let my_user_id = self.store.meta(META_USER_ID)?.unwrap_or_default();
         if let Conversation::Channel { team_id } = &conversation {
+            let mut sources = ChannelSources::default();
+            let mut preview = preview;
+            let deadline = Instant::now() + Duration::from_secs(3);
+            let tags = self.team_tags(team_id);
+            let roster = self.cached_channel_roster(team_id, conversation_id);
+            tokio::pin!(tags, roster);
+            let (mut have_tags, mut have_roster) = (false, false);
+            while !have_tags || !have_roster {
+                tokio::select! {
+                    biased;
+                    result = &mut tags, if !have_tags => {
+                        sources.tags = result.unwrap_or_default();
+                        have_tags = true;
+                    }
+                    result = &mut roster, if !have_roster => {
+                        sources.roster = result;
+                        have_roster = true;
+                    }
+                    _ = tokio::time::sleep_until(deadline), if preview.is_some() => {
+                        let rows = self.channel_candidates(team_id, conversation_id, &query, &my_user_id, limit, sources.clone()).await?;
+                        if let Some(sender) = preview.take() {
+                            let _ = sender.send(rows);
+                        }
+                    }
+                }
+            }
+            sources.complete = true;
             return self
-                .channel_candidates(team_id, conversation_id, &query, &my_user_id, limit)
+                .channel_candidates(
+                    team_id,
+                    conversation_id,
+                    &query,
+                    &my_user_id,
+                    limit,
+                    sources,
+                )
                 .await;
         }
         let mut seen: HashSet<String> = HashSet::from([my_user_id]);
@@ -347,25 +397,23 @@ impl<R: Remote> SyncEngine<R> {
     /// suggestions or scanning messages until the user actually types @.
     pub async fn prefetch_channel_mentions(&self, channel: &str) {
         if let Ok(Some(record)) = self.store.channel(channel) {
-            self.channel_mention_sources(&record.team_id, channel).await;
+            let _ = tokio::join!(
+                self.team_tags(&record.team_id),
+                self.cached_channel_roster(&record.team_id, channel)
+            );
         }
     }
 
-    async fn channel_mention_sources(
-        &self,
-        team: &str,
-        channel: &str,
-    ) -> (Vec<Tag>, Option<Arc<Roster>>) {
-        let (tags, roster) = tokio::join!(
-            self.team_tags(team),
-            lookup(&self.mention_cache.channels, channel, async {
-                match self.channel_roster_candidates(team, channel).await {
-                    Err(error) if offline_roster(&error) => Ok((Roster::Offline, MENTION_RETRY)),
-                    result => result,
-                }
-            })
-        );
-        (tags.unwrap_or_default(), roster.ok().flatten())
+    async fn cached_channel_roster(&self, team: &str, channel: &str) -> Option<Arc<Roster>> {
+        lookup(&self.mention_cache.channels, channel, async {
+            match self.channel_roster_candidates(team, channel).await {
+                Err(error) if offline_roster(&error) => Ok((Roster::Offline, MENTION_RETRY)),
+                result => result,
+            }
+        })
+        .await
+        .ok()
+        .flatten()
     }
 
     async fn channel_roster_candidates(
@@ -431,8 +479,12 @@ impl<R: Remote> SyncEngine<R> {
         query: &str,
         me: &str,
         limit: usize,
+        ChannelSources {
+            tags,
+            roster,
+            complete,
+        }: ChannelSources,
     ) -> Result<Vec<MentionCandidate>> {
-        let (tags, roster) = self.channel_mention_sources(team, channel).await;
         let mut bots = Vec::new();
         let mut bot_ids = HashSet::new();
         let mut recent = Vec::new();
@@ -500,7 +552,8 @@ impl<R: Remote> SyncEngine<R> {
             .collect();
         // Graph can match a mail nickname or UPN absent from the roster.
         // Use directory hits only as a filter on confirmed channel members.
-        if matches.is_empty()
+        if complete
+            && matches.is_empty()
             && limit > 0
             && query.chars().count() >= DIRECTORY_MIN_QUERY_CHARS
             && let Some(Roster::Members(confirmed)) = roster.as_deref()
@@ -967,23 +1020,6 @@ mod tests {
         let first = first.unwrap().unwrap();
         assert_eq!(first.as_slice(), &[42]);
         assert!(Arc::ptr_eq(&first, &second.unwrap().unwrap()));
-    }
-
-    #[tokio::test(start_paused = true)]
-    async fn waiting_picker_does_not_cancel_slow_roster_prefetch() {
-        let cache = Lookup::<u32>::default();
-        let prefetch = lookup(&cache, "channel", async {
-            tokio::time::sleep(Duration::from_secs(8)).await;
-            Ok((42, MENTION_CACHE_TTL))
-        });
-        let picker = lookup(&cache, "channel", async { panic!("duplicate fetch") });
-        let (loaded, early) = tokio::join!(biased; prefetch, picker);
-        assert!(early.unwrap().is_none());
-        let later = lookup(&cache, "channel", async { panic!("lost roster") })
-            .await
-            .unwrap();
-        assert_eq!(loaded.unwrap().as_deref(), Some(&42));
-        assert_eq!(later.as_deref(), Some(&42));
     }
 
     #[tokio::test(start_paused = true)]
