@@ -224,6 +224,8 @@ pub struct Composer {
     app: Entity<AppState>,
     input: Entity<TextareaState>,
     conversation_id: Option<String>,
+    #[cfg(test)]
+    prefetched_channel: Option<String>,
     draft_thread: Option<String>,
     inline: bool,
     reply: Option<ReplyPreview>,
@@ -374,6 +376,8 @@ impl Composer {
             app,
             input,
             conversation_id: None,
+            #[cfg(test)]
+            prefetched_channel: None,
             draft_thread: None,
             inline: false,
             reply: None,
