@@ -5,6 +5,16 @@ use calling::captions::CaptionIdSource;
 
 const RECENT_WINDOW: usize = 16;
 
+// A final result can add sentence punctuation inside a partial line. Keep word
+// boundaries, apostrophes, hyphens and punctuation inside numbers significant.
+fn same_caption_words(partial: &str, final_text: &str) -> bool {
+    fn words(text: &str) -> impl Iterator<Item = &str> {
+        text.split_whitespace()
+            .map(|word| word.trim_end_matches([',', '.', '?', '!', ':', ';', '…']))
+    }
+    partial.chars().any(char::is_alphanumeric) && words(partial).eq(words(final_text))
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptEntry {
     pub id: String,
@@ -29,11 +39,16 @@ impl TranscriptEntry {
     fn extends_partial(&self, next: &Self) -> bool {
         if self.is_final != Some(false)
             || self.id_source == CaptionIdSource::Utterance
-            || next.id_source == CaptionIdSource::Utterance
             || self.user_id.is_empty()
             || (self.text == next.text && self.id != next.id && next.is_final != Some(true))
             || next.updated.saturating_duration_since(self.updated) >= crate::model::CAPTION_SHOWN
         {
+            return false;
+        }
+        if next.is_final == Some(true) && same_caption_words(&self.text, &next.text) {
+            return true;
+        }
+        if next.id_source == CaptionIdSource::Utterance {
             return false;
         }
         next.text.strip_prefix(&self.text).is_some_and(|tail| {
@@ -86,7 +101,9 @@ impl Transcript {
             if existing.is_final == Some(true) && entry.is_final != Some(true) {
                 return None;
             }
-            if existing.id_source == CaptionIdSource::Result && existing.id != entry.id {
+            if existing.id_source == CaptionIdSource::Result
+                && (existing.id != entry.id || existing.id_source != entry.id_source)
+            {
                 if self.superseded.len() == RECENT_WINDOW {
                     self.superseded.pop_front();
                 }
@@ -128,6 +145,15 @@ pub fn clock_label(offset: Duration) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn caption_punctuation_preserves_word_boundaries_and_numbers() {
+        assert!(same_caption_words("Sì sì", "Sì, sì!"));
+        assert!(!same_caption_words("we're here", "were here."));
+        assert!(!same_caption_words("1,200", "1200"));
+        assert!(!same_caption_words("now here", "nowhere."));
+        assert!(!same_caption_words("go", "go, go."));
+    }
 
     fn entry(id: &str, speaker: &str, text: &str, seconds: u64) -> TranscriptEntry {
         TranscriptEntry {
