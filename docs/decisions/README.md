@@ -73,6 +73,9 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0057](0057-personal-handoff-carries-the-live-session.md) | The personal handoff carries the Teams Free session |
 | [0058](0058-snap-profile-and-leftover-sign-out.md) | Snap Firefox keeps its profile under ~/snap; leftover holders defer only that profile |
 | [0059](0059-linux-macos-sleep-the-idle-browser.md) | Linux and macOS stop the idle managed browser |
+| [0060](0060-calendar-days-across-a-daylight-saving-switch.md) | Calendar days across a daylight saving switch |
+| [0061](0061-room-suggestions-for-a-new-meeting.md) | Which rooms a new meeting suggests, and how all of them are listed |
+| [0062](0062-partial-meeting-join-answer.md) | A meeting join answer that lists only the joiner is partial |
 | [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
 | [ocdi-0002](ocdi-0002-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
 | [ocdi-0003](ocdi-0003-meeting-media-recovery.md) | Recover meeting media within the existing call |

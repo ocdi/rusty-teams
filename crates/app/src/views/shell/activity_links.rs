@@ -9,10 +9,11 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::AppShell;
-use crate::activity::{ActivityCenter, ActivityLink};
+use crate::activity_center::ActivityCenter;
 use crate::i18n::{tr, tr_with};
 use crate::notify::NotificationCenter;
 use crate::theme;
+use state::activity::ActivityLink;
 
 impl AppShell {
     pub(super) fn finish_activity_open(

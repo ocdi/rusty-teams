@@ -188,6 +188,7 @@ impl<'a> NativeChats<'a> {
             .await?;
         Ok(channel_profiles(
             &UserProfiles::new(self.session),
+            self.session.tenant(),
             super::chat::roster_members(&rows),
         )
         .await)
@@ -384,33 +385,59 @@ impl<'a> NativeChats<'a> {
     }
 }
 
-/// Editor focus is speculative. Reuse known names but keep any new profiles
+/// Only reuse names checked for this org in this run. Do not consume the
+/// sidebar's pending refresh or retries when an editor gains focus.
+fn current_channel_profiles(
+    scope: Option<&str>,
+    members: &[NativeMember],
+) -> HashMap<String, UserProfile> {
+    let scope = scope.map(str::to_owned);
+    let known = PROFILES.lock().unwrap();
+    let classified = CLASSIFIED.lock().unwrap();
+    let retries = RETRIES.lock().unwrap();
+    let here = classified.get(&scope);
+    let retry = retries.get(&scope);
+    members
+        .iter()
+        .filter_map(|member| {
+            let id = &member.user_id;
+            if !here.is_some_and(|ids| ids.contains(id))
+                || retry.is_some_and(|ids| ids.contains(id))
+            {
+                return None;
+            }
+            let profile = known.get(id)?.as_ref()?;
+            profile.display_name.as_ref()?;
+            Some((id.clone(), profile.clone()))
+        })
+        .collect()
+}
+
+/// Editor focus is speculative. Reuse current names but keep any new profiles
 /// in the channel picker only. A failed federation lookup must not record a
 /// negative result that outlives the picker's retry interval.
 async fn channel_profiles<T: chatsvc::pins::CsaTransport>(
     lookup: &UserProfiles<T>,
+    scope: Option<&str>,
     members: Vec<NativeMember>,
 ) -> Vec<Member> {
-    let mut profiles = HashMap::new();
-    let mut missing = Vec::new();
-    for member in &members {
-        if let Some(profile) = known_profile(&member.user_id)
-            && profile.display_name.is_some()
-        {
-            profiles.insert(member.user_id.clone(), profile);
-        } else {
-            missing.push(member.user_id.clone());
-        }
-    }
+    let mut profiles = current_channel_profiles(scope, &members);
+    let mut missing: Vec<_> = members
+        .iter()
+        .filter(|member| !profiles.contains_key(&member.user_id))
+        .map(|member| member.user_id.clone())
+        .collect();
     if let Ok(found) = lookup.fetch(&missing).await {
         for profile in found {
             profiles.insert(profile.user_id.clone(), profile);
         }
-        missing.retain(|id| !profiles.contains_key(id));
-        if let Ok(external) = lookup.fetch_federated(&missing).await {
-            for profile in external {
-                profiles.insert(profile.user_id.clone(), profile);
-            }
+    }
+    missing.retain(|id| profiles.get(id).is_none_or(|p| p.display_name.is_none()));
+    if !missing.is_empty()
+        && let Ok(external) = lookup.fetch_federated(&missing).await
+    {
+        for profile in external {
+            profiles.insert(profile.user_id.clone(), profile);
         }
     }
     members
@@ -457,6 +484,15 @@ pub fn remember_external(
             user
         })
         .collect()
+}
+
+/// Whether the kept roster of the chat is from before a change that could not be read yet.
+pub fn roster_is_outdated(chat_id: &str) -> bool {
+    ROSTERS
+        .lock()
+        .unwrap()
+        .get(chat_id)
+        .is_some_and(|(version, _)| version.is_empty())
 }
 
 /// Who is on the chat's roster as last read from the chat service; empty for a 1:1.
@@ -760,13 +796,82 @@ mod tests {
                 json!({"id":"8:orgid:picker-guest"}),
             ])
         };
-        let first = super::channel_profiles(&lookup, roster()).await;
+        let first = super::channel_profiles(&lookup, None, roster()).await;
         assert_eq!(first[0].display_name.as_deref(), Some("Local"));
         assert!(first[1].display_name.is_none());
-        let retry = super::channel_profiles(&lookup, roster()).await;
+        let retry = super::channel_profiles(&lookup, None, roster()).await;
         assert_eq!(retry[1].display_name.as_deref(), Some("Guest"));
         let known = super::PROFILES.lock().unwrap();
         assert!(!known.contains_key("picker-local") && !known.contains_key("picker-guest"));
+    }
+
+    #[tokio::test]
+    async fn channel_profiles_recheck_saved_guests_even_when_local_lookup_fails() {
+        use serde_json::json;
+        use session::{ApiResponse, Request};
+        struct Profiles;
+        impl chatsvc::pins::CsaTransport for Profiles {
+            async fn send(&self, request: Request) -> chatsvc::Result<ApiResponse> {
+                if !request.url.contains("fetchFederated") {
+                    return Err(chatsvc::Error::UnexpectedAnswer(
+                        "short profiles offline".into(),
+                    ));
+                }
+                assert_eq!(request.body, Some(json!(["8:orgid:picker-saved"])));
+                Ok(ApiResponse {
+                    status: 200,
+                    body: json!([{"objectId":"picker-saved","displayName":"Updated Guest","email":"new@example.test"}]),
+                    retry_after: None,
+                })
+            }
+        }
+        let id = "picker-saved";
+        let saved = super::UserProfile {
+            user_id: id.into(),
+            display_name: Some("Old Guest".into()),
+            email: Some("old@example.test".into()),
+            user_principal_name: None,
+            job_title: None,
+            department: None,
+            tenant_name: None,
+        };
+        super::PROFILES
+            .lock()
+            .unwrap()
+            .insert(id.into(), Some(saved.clone()));
+        let lookup = super::UserProfiles::with_transport(Profiles, "emea");
+        let roster = super::super::chat::roster_members(&[json!({"id":"8:orgid:picker-saved"})]);
+        let rows = super::channel_profiles(&lookup, Some("picker-org"), roster).await;
+        assert_eq!(rows[0].display_name.as_deref(), Some("Updated Guest"));
+        assert_eq!(rows[0].email.as_deref(), Some("new@example.test"));
+        let scope = Some("picker-org".to_owned());
+        let roster = super::super::chat::roster_members(&[json!({"id":"8:orgid:picker-saved"})]);
+        super::CLASSIFIED
+            .lock()
+            .unwrap()
+            .entry(scope.clone())
+            .or_default()
+            .insert(id.into());
+        assert!(super::current_channel_profiles(Some("other-org"), &roster).is_empty());
+        assert_eq!(
+            super::current_channel_profiles(scope.as_deref(), &roster).get(id),
+            Some(&saved)
+        );
+        super::retry_later(scope.as_deref(), vec![id.into()]);
+        assert!(super::current_channel_profiles(scope.as_deref(), &roster).is_empty());
+        assert!(
+            super::RETRIES
+                .lock()
+                .unwrap()
+                .remove(&scope)
+                .unwrap()
+                .contains(id)
+        );
+        super::CLASSIFIED.lock().unwrap().remove(&scope);
+        assert_eq!(
+            super::PROFILES.lock().unwrap().remove(id),
+            Some(Some(saved))
+        );
     }
 
     /// Tests that take saved profiles would otherwise take each other's.

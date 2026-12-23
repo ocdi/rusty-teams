@@ -1,6 +1,6 @@
 # Rusty Teams fork status
 
-**2026-12-22 · 2 open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `3fa11900`](https://github.com/danieldaeschle/rusty-teams/commit/3fa11900).
+**2026-12-23 · 1 open upstream PR.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `c509c600`](https://github.com/danieldaeschle/rusty-teams/commit/c509c600).
 
 Use `main` to run the combined client. Use the linked **isolated branch** to test or update one upstream PR. Its commit IDs can differ from `main` because fixes are integrated separately. [Live upstream PR list](https://github.com/danieldaeschle/rusty-teams/pulls?q=is%3Apr+author%3Aocdi).
 
@@ -8,8 +8,7 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 | Upstream PR | Isolated branch and head revision | What the fork includes |
 | --- | --- | --- |
-| [#1372 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/1372) | [perf/channel-mention-prefetch](https://github.com/ocdi/rusty-teams/tree/perf/channel-mention-prefetch) · `49626d40` | Prefetch on post or reply editor focus, share requests, cache complete results for five minutes, retry failures and partial results after 15 seconds. Deliver late results to the latest query, protect Enter when the selection disappears, keep new channel profiles in memory and retain the 150 ms debounce. [Discussion #1251](https://github.com/danieldaeschle/rusty-teams/discussions/1251) · [Combined prototype](https://github.com/ocdi/rusty-teams/tree/prototype/channel-mention-cache) · `523e9b3f`. |
-| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `8edafbea` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
+| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `1cc52666` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
 
 **Local screen-share simulation:** Run `cargo t screen_loopback -- --ignored` manually. [Two local WebRTC peers](crates/calling/src/call/tests/screen_loopback.rs) send H.264 frames through a simulated direct-to-mixer transition, Hold, Resume and a presenter change. The test checks decoded pixels at `VideoHub`. The mixer signaling and roster are synthetic; live Teams behavior and window rendering still need verification.
 
@@ -21,6 +20,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
+| Recheck saved channel profiles and failed lookups before reusing names for this organization. Leave sidebar retries pending. | — | Fork only | [Profile lookup](crates/core/src/native/source.rs) |
 | Bind `teams --toggle-mute` to a desktop shortcut to toggle the active call's microphone without raising Teams or changing system mute. | — | Fork only | [Setup and design](docs/decisions/ocdi-0006-background-mute.md) |
 | Bring the current meeting forward from the tray or a matching Join action. | [Prototype](https://github.com/ocdi/rusty-teams/tree/feature/live-meeting-banner) | [Feature request #1370](https://github.com/danieldaeschle/rusty-teams/issues/1370) covers the tray. Matching Join actions remain fork-only. | [Window focus](https://github.com/ocdi/rusty-teams/commit/7a920fef) |
 | Give repeated custom emoji separate animation state in drafts, jumbo messages and reaction lists. | — | Playback landed via [#1264](https://github.com/danieldaeschle/rusty-teams/pull/1264) and [#1320](https://github.com/danieldaeschle/rusty-teams/pull/1320). No confirmed visual regression. | [GIF playback](https://github.com/ocdi/rusty-teams/commit/2089f4d7) |
@@ -33,6 +33,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream outcome |
 | --- | --- | --- |
+| Prefetch on editor focus, share requests, debounce for 150 ms and preserve keyboard selection across late answers. Membership changes can take five minutes to appear. Failed or partial results retry after 15 seconds. | [perf/channel-mention-prefetch](https://github.com/ocdi/rusty-teams/tree/perf/channel-mention-prefetch) · `69310a17` | [#1372 merged](https://github.com/danieldaeschle/rusty-teams/pull/1372) · `c56b6e66` |
 | Scope channel suggestions to members, team tags and recent bots. Live Teams tag ID fallback verification remains pending. | [fix/channel-mention-membership](https://github.com/ocdi/rusty-teams/tree/fix/channel-mention-membership) · `7dc38d7d` | [#1371 merged](https://github.com/danieldaeschle/rusty-teams/pull/1371) · `19e5990e` |
 | Shorten a person’s mention with Backspace while retaining the recipient | [`fix/shorten-person-mention`](https://github.com/ocdi/rusty-teams/tree/fix/shorten-person-mention) · `b3497664` | [#1269 merged](https://github.com/danieldaeschle/rusty-teams/pull/1269) · `8af86ce5`. [#1285](https://github.com/danieldaeschle/rusty-teams/pull/1285) extended name editing. |
 | Keep screen sharing visible after switching to a group call. [Windows 11 report on an earlier patch](https://github.com/danieldaeschle/rusty-teams/pull/1128#issuecomment-7902716743) | [`fix/folded-screen-share-260`](https://github.com/ocdi/rusty-teams/tree/fix/folded-screen-share-260) · `6b10b64e` | [#1128 merged](https://github.com/danieldaeschle/rusty-teams/pull/1128) · `ae12a6d2` |
