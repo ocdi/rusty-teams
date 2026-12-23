@@ -31,7 +31,8 @@ pub struct CaptionEntry {
     pub user_id: String,
     pub display_name: String,
     pub text: String,
-    pub is_final: bool,
+    /// Missing finality does not establish that this is a partial result.
+    pub is_final: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -85,7 +86,7 @@ fn entry_from(item: &Value) -> Option<CaptionEntry> {
         user_id,
         display_name: item["displayName"].as_str().unwrap_or_default().to_owned(),
         text: text.to_owned(),
-        is_final: item["isFinal"].as_bool().unwrap_or(false),
+        is_final: item["isFinal"].as_bool(),
     })
 }
 
@@ -323,11 +324,11 @@ mod tests {
                 user_id: "8:orgid:ana".into(),
                 display_name: "Ana".into(),
                 text: "Hello there".into(),
-                is_final: false
+                is_final: Some(false)
             }
         );
         assert_eq!(entries[1].id, "u3");
-        assert!(entries[1].is_final);
+        assert_eq!(entries[1].is_final, Some(true));
         assert_eq!(entries[1].display_name, "");
     }
 
@@ -364,7 +365,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["first", "second", "first"]
         );
-        assert!(entries[2].is_final);
+        assert_eq!(entries[2].is_final, Some(true));
     }
 
     #[test]

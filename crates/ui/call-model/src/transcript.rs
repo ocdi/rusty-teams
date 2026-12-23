@@ -1,3 +1,4 @@
+use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use calling::captions::CaptionIdSource;
@@ -12,7 +13,7 @@ pub struct TranscriptEntry {
     pub text: String,
     pub offset: Duration,
     pub(crate) user_id: String,
-    pub(crate) is_final: bool,
+    pub(crate) is_final: Option<bool>,
     pub(crate) updated: Instant,
 }
 
@@ -26,11 +27,11 @@ impl TranscriptEntry {
     }
 
     fn extends_partial(&self, next: &Self) -> bool {
-        if self.is_final
+        if self.is_final != Some(false)
             || self.id_source == CaptionIdSource::Utterance
             || next.id_source == CaptionIdSource::Utterance
             || self.user_id.is_empty()
-            || (self.text == next.text && self.id != next.id && !next.is_final)
+            || (self.text == next.text && self.id != next.id && next.is_final != Some(true))
             || next.updated.saturating_duration_since(self.updated) >= crate::model::CAPTION_SHOWN
         {
             return false;
@@ -46,11 +47,21 @@ impl TranscriptEntry {
 #[derive(Debug, Clone, Default)]
 pub struct Transcript {
     entries: Vec<TranscriptEntry>,
+    // A delayed result can still carry the ID replaced by the final caption.
+    superseded: VecDeque<(String, String)>,
 }
 
 impl Transcript {
     /// Return the row so the overlay and transcript update the same utterance.
     pub(crate) fn note(&mut self, mut entry: TranscriptEntry) -> Option<(usize, &TranscriptEntry)> {
+        if entry.id_source == CaptionIdSource::Result
+            && self
+                .superseded
+                .iter()
+                .any(|(user, id)| user == &entry.user_id && id == &entry.id)
+        {
+            return None;
+        }
         let start = self.entries.len().saturating_sub(RECENT_WINDOW);
         let recent = &self.entries[start..];
         // Without an utterance/result ID the parser falls back to the user ID.
@@ -72,8 +83,15 @@ impl Transcript {
         if let Some(position) = known {
             let row = start + position;
             let existing = &mut self.entries[row];
-            if existing.is_final && !entry.is_final {
+            if existing.is_final == Some(true) && entry.is_final != Some(true) {
                 return None;
+            }
+            if existing.id_source == CaptionIdSource::Result && existing.id != entry.id {
+                if self.superseded.len() == RECENT_WINDOW {
+                    self.superseded.pop_front();
+                }
+                self.superseded
+                    .push_back((existing.user_id.clone(), existing.id.clone()));
             }
             entry.offset = existing.offset;
             *existing = entry;
@@ -119,7 +137,7 @@ mod tests {
             text: text.into(),
             offset: Duration::from_secs(seconds),
             user_id: speaker.into(),
-            is_final: false,
+            is_final: Some(false),
             updated: Instant::now(),
         }
     }

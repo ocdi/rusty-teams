@@ -958,7 +958,7 @@ fn demo_caption(people: &[Person], tick: usize) -> Option<CaptionEntry> {
         user_id: mri.clone(),
         display_name: name.clone(),
         text: words[..shown].join(" "),
-        is_final: shown == words.len(),
+        is_final: Some(shown == words.len()),
     })
 }
 

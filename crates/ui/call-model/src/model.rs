@@ -632,12 +632,17 @@ impl CallModel {
             text: saved.text.clone(),
             at: saved.updated,
         };
-        match self.caption_lines.iter_mut().find(|line| line.row == row) {
-            Some(existing) => *existing = line,
-            None => self.caption_lines.push(line),
+        self.caption_lines.retain(|old| old.row != row);
+        let position = self.caption_lines.partition_point(|old| old.row < row);
+        self.caption_lines.insert(position, line);
+        if self.caption_lines.len() > CAPTION_LINES {
+            // A refreshed earlier row can outlive the row below it.
+            let expired = self
+                .caption_lines
+                .iter()
+                .position(|old| at.saturating_duration_since(old.at) >= CAPTION_SHOWN);
+            self.caption_lines.remove(expired.unwrap_or(0));
         }
-        let surplus = self.caption_lines.len().saturating_sub(CAPTION_LINES);
-        self.caption_lines.drain(..surplus);
     }
 
     pub fn visible_captions(&self, now: Instant) -> Vec<&CaptionLine> {
@@ -2493,7 +2498,7 @@ mod tests {
             user_id: "u".into(),
             display_name: speaker.into(),
             text: text.into(),
-            is_final,
+            is_final: Some(is_final),
         }
     }
 
@@ -2503,8 +2508,9 @@ mod tests {
         model.apply(CallUpdate::Captions(CaptionState::On));
         let start = Instant::now();
         let frames = [
-            r#"{"recognitionResults":[{"userId":"a","id":"1","text":"Buongiorno"}]}"#,
+            r#"{"recognitionResults":[{"userId":"a","id":"1","text":"Buongiorno","isFinal":false}]}"#,
             r#"{"textTracks":[{"userId":"a","id":"2","text":"Buongiorno","isFinal":true}]}"#,
+            r#"{"recognitionResults":[{"userId":"a","id":"1","text":"Buongiorno","isFinal":false}]}"#,
             r#"{"textTracks":[{"userId":"a","id":"3","text":"Buongiorno","isFinal":true}]}"#,
         ];
         for (i, frame) in frames.iter().enumerate() {
@@ -2512,10 +2518,46 @@ mod tests {
             for entry in calling::captions::parse_caption_message(frame.as_bytes()) {
                 model.note_caption(entry, at);
             }
-            let expected = [1, 1, 2][i];
+            let expected = [1, 1, 1, 2][i];
             assert_eq!(model.visible_captions(at).len(), expected);
             assert_eq!(model.transcript.filtered("Buongiorno").len(), expected);
         }
+    }
+
+    #[test]
+    fn caption_prefix_alone_does_not_prove_the_first_line_was_partial() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let now = Instant::now();
+        let frame = br#"{"textTracks":[
+            {"userId":"a","id":"first","text":"No"},
+            {"userId":"a","id":"next","text":"No, grazie","isFinal":true}
+        ]}"#;
+        for entry in calling::captions::parse_caption_message(frame) {
+            model.note_caption(entry, now);
+        }
+        assert_eq!(model.transcript.filtered("").len(), 2);
+        assert_eq!(model.visible_captions(now).len(), 2);
+    }
+
+    #[test]
+    fn caption_overlay_keeps_the_last_two_unexpired_rows_in_transcript_order() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let start = Instant::now();
+        let at = |seconds| start + Duration::from_secs(seconds);
+        model.note_caption(caption("a", "Ana", "One", false), at(0));
+        model.note_caption(caption("b", "Ana", "Two", true), at(1));
+        model.note_caption(caption("a", "Ana", "One more", false), at(3));
+        model.note_caption(caption("c", "Ana", "Three", true), at(5));
+        assert_eq!(model.visible_captions(at(5))[0].text, "One more");
+        model.note_caption(caption("d", "Ana", "Four", true), at(6));
+        model.note_caption(caption("a", "Ana", "One more.", true), at(6));
+        let lines = model.visible_captions(at(6));
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0].text, "Three");
+        assert_eq!(lines[1].text, "Four");
+        assert_eq!(model.transcript.filtered("")[0].text, "One more.");
     }
 
     #[test]
@@ -2524,7 +2566,7 @@ mod tests {
         model.apply(CallUpdate::Captions(CaptionState::On));
         let now = Instant::now();
         let frame = br#"{"textTracks":[
-            {"userId":"a","utteranceId":41,"text":"Si"},
+            {"userId":"a","utteranceId":41,"text":"Si","isFinal":false},
             {"userId":"a","utteranceId":42,"text":"Si certo","isFinal":true}
         ]}"#;
         for entry in calling::captions::parse_caption_message(frame) {
