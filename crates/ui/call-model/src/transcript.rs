@@ -1,13 +1,46 @@
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+use calling::captions::CaptionIdSource;
 
 const RECENT_WINDOW: usize = 16;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TranscriptEntry {
     pub id: String,
+    pub(crate) id_source: CaptionIdSource,
     pub speaker: String,
     pub text: String,
     pub offset: Duration,
+    pub(crate) user_id: String,
+    pub(crate) is_final: bool,
+    pub(crate) updated: Instant,
+}
+
+impl TranscriptEntry {
+    fn same_speaker(&self, other: &Self) -> bool {
+        if !self.user_id.is_empty() || !other.user_id.is_empty() {
+            self.user_id == other.user_id
+        } else {
+            self.speaker == other.speaker
+        }
+    }
+
+    fn extends_partial(&self, next: &Self) -> bool {
+        if self.is_final
+            || self.id_source == CaptionIdSource::Utterance
+            || next.id_source == CaptionIdSource::Utterance
+            || self.user_id.is_empty()
+            || (self.text == next.text && self.id != next.id && !next.is_final)
+            || next.updated.saturating_duration_since(self.updated) >= crate::model::CAPTION_SHOWN
+        {
+            return false;
+        }
+        next.text.strip_prefix(&self.text).is_some_and(|tail| {
+            tail.is_empty()
+                || tail.starts_with(char::is_whitespace)
+                || tail.starts_with(|c: char| c.is_ascii_punctuation())
+        })
+    }
 }
 
 #[derive(Debug, Clone, Default)]
@@ -16,18 +49,39 @@ pub struct Transcript {
 }
 
 impl Transcript {
-    pub fn note(&mut self, entry: TranscriptEntry) {
+    /// Return the row so the overlay and transcript update the same utterance.
+    pub(crate) fn note(&mut self, mut entry: TranscriptEntry) -> Option<(usize, &TranscriptEntry)> {
         let start = self.entries.len().saturating_sub(RECENT_WINDOW);
-        let known = self.entries[start..]
+        let recent = &self.entries[start..];
+        // Without an utterance/result ID the parser falls back to the user ID.
+        // That identifies a speaker, not every sentence they will say.
+        let known = recent
             .iter()
-            .rposition(|existing| existing.id == entry.id);
-        match known {
-            Some(position) => {
-                let existing = &mut self.entries[start + position];
-                existing.speaker = entry.speaker;
-                existing.text = entry.text;
+            .rposition(|old| {
+                entry.id_source != CaptionIdSource::Speaker
+                    && old.id_source == entry.id_source
+                    && old.id == entry.id
+                    && old.same_speaker(&entry)
+            })
+            .or_else(|| {
+                recent
+                    .iter()
+                    .rposition(|old| old.same_speaker(&entry))
+                    .filter(|&i| recent[i].extends_partial(&entry))
+            });
+        if let Some(position) = known {
+            let row = start + position;
+            let existing = &mut self.entries[row];
+            if existing.is_final && !entry.is_final {
+                return None;
             }
-            None => self.entries.push(entry),
+            entry.offset = existing.offset;
+            *existing = entry;
+            Some((row, existing))
+        } else {
+            let row = self.entries.len();
+            self.entries.push(entry);
+            Some((row, &self.entries[row]))
         }
     }
 
@@ -60,9 +114,13 @@ mod tests {
     fn entry(id: &str, speaker: &str, text: &str, seconds: u64) -> TranscriptEntry {
         TranscriptEntry {
             id: id.into(),
+            id_source: CaptionIdSource::Result,
             speaker: speaker.into(),
             text: text.into(),
             offset: Duration::from_secs(seconds),
+            user_id: speaker.into(),
+            is_final: false,
+            updated: Instant::now(),
         }
     }
 
