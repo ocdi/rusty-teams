@@ -8,7 +8,7 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 | Upstream PR | Isolated branch and head revision | What the fork includes |
 | --- | --- | --- |
-| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `1cc52666` | Show attendance and names before joining. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
+| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `0cb768d4` | Show attendance before joining, including delayed names omitted from partial rosters. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
 
 **Local screen-share simulation:** Run `cargo t screen_loopback -- --ignored` manually. [Two local WebRTC peers](crates/calling/src/call/tests/screen_loopback.rs) send H.264 frames through a simulated direct-to-mixer transition, Hold, Resume and a presenter change. The test checks decoded pixels at `VideoHub`. The mixer signaling and roster are synthetic; live Teams behavior and window rendering still need verification.
 
