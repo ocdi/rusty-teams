@@ -31,13 +31,14 @@ on failed reads. Expiry clears the camera even if no new event arrives.
 The banner uses the selected scheme's tinted message surface, accent icon
 and primary button. The sidebar camera uses the accent text color.
 
-For a meeting already joined, show **Back to meeting** in the tray and
-on its banner. If live details expire or point to another post, keep the
+For a meeting already joined, show **Back to meeting** on its banner.
+If live details expire or point to another post, keep the
 shortcut with the active call's title alone. Join on the same meeting also raises its window,
 even if it is already visible behind another window. Compare both the
 thread and post so a different channel meeting still opens prejoin.
-The tray follows the organization hosting the call, including during a
-reconnect. A live invitation or a lobby alone does not add the tray item.
+The [Up next menu](ocdi-0008-up-next.md) follows the organization hosting
+the active call, including during a reconnect. A lobby alone does not
+provide a return action.
 
 ## Consequences
 

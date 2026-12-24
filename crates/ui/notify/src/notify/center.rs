@@ -195,6 +195,11 @@ pub struct NotificationCenter {
     #[cfg(target_os = "linux")]
     desktop_avatar_cache: HashMap<String, (u64, NotificationImage)>,
     last_tray_presence: Option<TrayPresence>,
+    meeting_menu: Option<(String, Vec<platform::MeetingShortcut>)>,
+    meeting_check: Instant,
+    active_meeting: Option<u64>,
+    #[cfg(windows)]
+    jump_list: Option<platform::JumpList>,
     app_icon: AppIcon,
     shown_badge: Option<Badge>,
     shown_mention_dot: bool,
@@ -221,7 +226,7 @@ impl NotificationCenter {
         let mut settings = settings::load(&app.read(cx).store);
         settings.account = app.read(cx).account_chat_settings().notifications;
         let app_icon = active_appearance::current(cx).app_icon;
-        let initial_presence = tray_presence_from(app.read(cx), app.read(cx), false);
+        let initial_presence = tray_presence_from(&app.read(cx), false);
         let (waker, mut wakes) = wake::channel();
         let tray = if app.read(cx).mode.demo || !settings.show_in_tray {
             None
@@ -236,6 +241,7 @@ impl NotificationCenter {
         let locale_observation = cx.observe_global::<ActiveLocale>(|this, cx| {
             // Locale changes the presence title; force a tray sync.
             this.last_tray_presence = None;
+            this.meeting_check = Instant::now();
             this.relocalize_tray();
             this.sync_tray(cx);
         });
@@ -315,6 +321,11 @@ impl NotificationCenter {
             #[cfg(target_os = "linux")]
             desktop_avatar_cache: HashMap::new(),
             last_tray_presence,
+            meeting_menu: None,
+            meeting_check: Instant::now(),
+            active_meeting: None,
+            #[cfg(windows)]
+            jump_list: None,
             app_icon,
             shown_badge: None,
             shown_mention_dot: false,
@@ -330,6 +341,12 @@ impl NotificationCenter {
             waker: Arc::new(waker),
         };
         single_instance::wake_on_command(&center.waker);
+        #[cfg(windows)]
+        cx.on_app_quit(|this, _| {
+            this.jump_list.take();
+            async {}
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let mut delay = TICK;
             loop {
@@ -622,7 +639,8 @@ impl NotificationCenter {
     pub fn follow_call(&mut self, state: &Entity<AppState>, cx: &mut Context<Self>) {
         if self.calls != *state {
             self.calls = state.clone();
-            self.sync_call(cx);
+            self.meeting_check = Instant::now();
+            self.sync_call_sounds(cx);
             // The quiet call banner warns while a call is in progress.
             cx.notify();
         }
@@ -653,6 +671,9 @@ impl NotificationCenter {
         cx: &mut Context<Self>,
     ) {
         match event {
+            AppEvent::CallHistory | AppEvent::Calendar(_) if *source == self.home => {
+                self.meeting_check = Instant::now();
+            }
             AppEvent::Messages(conversation_id) => self.on_messages(source, conversation_id, cx),
             AppEvent::OrgMessage(message) => self.present_org_message(message, cx),
             AppEvent::Ring if *source == self.home => self.on_rings_changed(cx),
@@ -660,7 +681,14 @@ impl NotificationCenter {
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
             AppEvent::Call if *source == self.calls => {
-                self.sync_call(cx);
+                // Media updates are frequent. Rebuild immediately only when
+                // the active meeting changes, including entry from the lobby.
+                let key = super::up_next::current_key(self.calls.read(cx), self.calls.entity_id());
+                if key != self.active_meeting {
+                    self.active_meeting = key;
+                    self.meeting_check = Instant::now();
+                }
+                self.sync_call_sounds(cx);
                 // The quiet call banner warns while a call is in progress.
                 cx.notify();
             }
@@ -1577,15 +1605,8 @@ impl NotificationCenter {
         }
     }
 
-    fn sync_call(&mut self, cx: &Context<Self>) {
+    fn sync_call_sounds(&mut self, cx: &Context<Self>) {
         let model = self.calls.read(cx).call.as_ref().map(|call| &call.model);
-        if self
-            .last_tray_presence
-            .as_ref()
-            .is_some_and(|last| last.in_meeting != meeting_for_tray(model))
-        {
-            self.sync_tray(cx);
-        }
         let ringback = should_ringback(model) && !self.demo_mode;
         let reconnecting =
             model.is_some_and(|model| model.is_reconnecting() && !model.lobby) && !self.demo_mode;
@@ -1747,6 +1768,10 @@ impl NotificationCenter {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
+        if now >= self.meeting_check && !self.demo_mode {
+            self.meeting_check = now + Duration::from_secs(10);
+            self.sync_meetings(cx);
+        }
         let (fade_in, slow) = (self.animated(FADE_IN), self.animated(SLOW_FADE));
         for id in self.stack.expired(now) {
             self.stack.fade_out(id, now, slow);
@@ -1827,6 +1852,13 @@ impl NotificationCenter {
             self.raise_main_window_for_launch(token, cx);
         }
         for command in single_instance::take_commands() {
+            if let Some(key) = command
+                .strip_prefix("meeting-shortcut ")
+                .and_then(|s| s.parse().ok())
+            {
+                self.open_meeting(key, cx);
+                continue;
+            }
             self.calls
                 .update(cx, |state, cx| state.run_remote_command(&command, cx));
         }
@@ -2261,18 +2293,63 @@ impl NotificationCenter {
         }
     }
 
+    fn meeting_choices(&self, cx: &App) -> Vec<super::up_next::Choice> {
+        super::up_next::choices(
+            self.home.read(cx),
+            self.calls.read(cx),
+            self.calls.entity_id(),
+        )
+    }
+
+    fn sync_meetings(&mut self, cx: &App) {
+        self.active_meeting =
+            super::up_next::current_key(self.calls.read(cx), self.calls.entity_id());
+        let choices = self.meeting_choices(cx);
+        let menu = (
+            tr("tray.up_next"),
+            choices.into_iter().map(|c| c.shortcut).collect::<Vec<_>>(),
+        );
+        if self.meeting_menu.as_ref() == Some(&menu) {
+            return;
+        }
+        #[cfg(windows)]
+        self.jump_list
+            .get_or_insert_with(platform::JumpList::new)
+            .update(menu.clone());
+        #[cfg(not(windows))]
+        if let Some(tray) = &mut self.tray {
+            tray.set_meetings(menu.0.clone(), menu.1.clone());
+        }
+        self.meeting_menu = Some(menu);
+    }
+
+    fn open_meeting(&mut self, key: u64, cx: &mut Context<Self>) {
+        // A menu can stay open while the call ends or an event changes.
+        let Some(choice) = self
+            .meeting_choices(cx)
+            .into_iter()
+            .find(|c| c.shortcut.key == key)
+        else {
+            return;
+        };
+        match choice.action {
+            super::up_next::Action::Return => app_hooks::raise_meeting(&self.calls, cx),
+            super::up_next::Action::Join(url, subject) => {
+                self.raise_main_window(cx);
+                self.home.update(cx, |state, cx| {
+                    state.join_calendar_meeting(Some(&url), &subject, cx)
+                });
+            }
+        }
+    }
+
     fn poll_tray(&mut self, cx: &mut Context<Self>) {
         let commands = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for command in commands {
             match command {
                 TrayCommand::Toggle => self.toggle_main_window(cx),
                 TrayCommand::Open => self.raise_main_window(cx),
-                TrayCommand::BackToMeeting => {
-                    // The meeting may have ended while the native menu was open.
-                    if meeting_for_tray(self.calls.read(cx).call.as_ref().map(|call| &call.model)) {
-                        app_hooks::raise_meeting(&self.calls, cx);
-                    }
-                }
+                TrayCommand::Meeting(key) => self.open_meeting(key, cx),
                 TrayCommand::SetStatus(kind) => {
                     let forced = ForcedAvailability {
                         kind,
@@ -2394,15 +2471,13 @@ impl NotificationCenter {
     }
 
     fn show_in_tray(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.meeting_menu = None;
+        self.meeting_check = Instant::now();
         if !shown {
             self.tray = None;
             self.last_tray_presence = None;
         } else if self.tray.is_none() && !self.demo_mode {
-            let presence = tray_presence_from(
-                self.app.read(cx),
-                self.calls.read(cx),
-                !self.unread_mentions.is_empty(),
-            );
+            let presence = tray_presence_from(self.app.read(cx), !self.unread_mentions.is_empty());
             self.tray = Tray::new(presence, self.app_icon.png(), (*self.waker).clone());
             self.last_tray_presence = None;
         }
@@ -2418,11 +2493,7 @@ impl NotificationCenter {
         let Some(tray) = &self.tray else {
             return;
         };
-        let presence = tray_presence_from(
-            self.app.read(cx),
-            self.calls.read(cx),
-            !self.unread_mentions.is_empty(),
-        );
+        let presence = tray_presence_from(self.app.read(cx), !self.unread_mentions.is_empty());
         if self.last_tray_presence.as_ref() == Some(&presence) {
             return;
         }
@@ -2905,12 +2976,6 @@ fn own_do_not_disturb(state: &AppState) -> bool {
     own_presence(state) == PresenceKind::DoNotDisturb
 }
 
-fn meeting_for_tray(model: Option<&crate::call::CallModel>) -> bool {
-    model.is_some_and(|call| {
-        call.kind == crate::call::CallKind::Meeting && call.is_live() && !call.lobby
-    })
-}
-
 fn tray_presence_kind(kind: PresenceKind) -> TrayPresenceKind {
     match kind {
         PresenceKind::Available => TrayPresenceKind::Available,
@@ -2923,7 +2988,7 @@ fn tray_presence_kind(kind: PresenceKind) -> TrayPresenceKind {
     }
 }
 
-fn tray_presence_from(state: &AppState, calls: &AppState, mention: bool) -> TrayPresence {
+fn tray_presence_from(state: &AppState, mention: bool) -> TrayPresence {
     let live = own_presence(state);
     let summary = own_status::state_summary(&state.own_status, live, &Local::now());
     let title = match &summary.until {
@@ -2937,7 +3002,6 @@ fn tray_presence_from(state: &AppState, calls: &AppState, mention: bool) -> Tray
         kind,
         state.own_status.forced.map(|forced| forced.kind),
         mention,
-        meeting_for_tray(calls.call.as_ref().map(|call| &call.model)),
     )
 }
 
@@ -3185,33 +3249,6 @@ mod tests {
 
     use super::{Slot, WorkArea, popup_options, preview_lines, unread_conversation_ids};
     use store::Sidebar;
-
-    #[test]
-    fn tray_only_returns_to_a_joined_meeting_even_during_recovery() {
-        use super::meeting_for_tray;
-        use crate::call::CallModel;
-        use calling::{CallState, EndReason};
-
-        let since = std::time::Instant::now();
-        assert!(!meeting_for_tray(None));
-        let mut direct = CallModel::incoming("Demo", "8:orgid:demo", "Demo");
-        direct.state = CallState::Connected { since };
-        assert!(!meeting_for_tray(Some(&direct)));
-        let mut meeting = CallModel::meeting("Standup", false);
-        meeting.state = CallState::Connecting;
-        assert!(!meeting_for_tray(Some(&meeting)));
-        meeting.state = CallState::Connected { since };
-        meeting.lobby = true;
-        assert!(!meeting_for_tray(Some(&meeting)));
-        meeting.lobby = false;
-        assert!(meeting_for_tray(Some(&meeting)));
-        meeting.state = CallState::Reconnecting { since };
-        assert!(meeting_for_tray(Some(&meeting)));
-        meeting.state = CallState::Ended {
-            reason: EndReason::Dropped,
-        };
-        assert!(!meeting_for_tray(Some(&meeting)));
-    }
 
     #[test]
     fn toast_windows_ask_for_a_transparent_background() {
