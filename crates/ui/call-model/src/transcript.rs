@@ -6,39 +6,41 @@ use calling::captions::trace::{self, Action};
 
 const RECENT_WINDOW: usize = 16;
 
-// A final result can capitalize the first letter and add punctuation. Keep word
+// A final result can capitalize sentence starts and add punctuation. Keep word
 // boundaries, apostrophes, hyphens and punctuation inside numbers significant.
 fn matches_caption_final(partial: &str, final_text: &str) -> bool {
-    fn words(text: &str) -> impl Iterator<Item = &str> {
-        text.split_whitespace()
-            .map(|word| word.trim_end_matches([',', '.', '?', '!', ':', ';', '…']))
+    fn unpunctuated(word: &str) -> &str {
+        word.trim_end_matches([',', '.', '?', '!', ':', ';', '…'])
     }
-    let mut before = words(partial);
-    let mut after = words(final_text);
-    let (Some(first), Some(final_first)) = (before.next(), after.next()) else {
-        return false;
-    };
-    let mut left = first.chars();
-    let mut right = final_first.chars();
-    let (Some(a), Some(b)) = (left.next(), right.next()) else {
-        return false;
-    };
-    if !a.to_lowercase().eq(b.to_lowercase()) || left.as_str() != right.as_str() {
-        return false;
-    }
-    let mut before = before.peekable();
-    while let Some(word) = before.next() {
-        let Some(next) = after.next() else {
+    let mut before = partial.split_whitespace().enumerate().peekable();
+    let mut after = final_text.split_whitespace();
+    let mut sentence_start = true;
+    while let Some((index, raw)) = before.next() {
+        let Some(final_word) = after.next() else {
             return false;
         };
-        if word != next {
+        let word = unpunctuated(raw);
+        let next = unpunctuated(final_word);
+        let same = if sentence_start {
+            let mut left = word.chars();
+            let mut right = next.chars();
+            let (Some(a), Some(b)) = (left.next(), right.next()) else {
+                return false;
+            };
+            a.to_lowercase().eq(b.to_lowercase()) && left.as_str() == right.as_str()
+        } else {
+            word == next
+        };
+        if !same {
             // Only the last word may be unfinished. Require matching context
             // before it so a lone "no" never absorbs "nothing".
-            return before.peek().is_none()
+            return index > 0
+                && before.peek().is_none()
                 && next
                     .strip_prefix(word)
                     .is_some_and(|tail| completes_word(word, tail));
         }
+        sentence_start = final_word.ends_with(['.', '?', '!', '…']);
     }
     after.next().is_none() && partial.chars().any(char::is_alphanumeric)
 }
@@ -237,6 +239,10 @@ mod tests {
     fn caption_punctuation_preserves_word_boundaries_and_numbers() {
         assert!(matches_caption_final("Sì sì", "Sì, sì!"));
         assert!(matches_caption_final("è vero", "È vero."));
+        assert!(matches_caption_final("hello hello", "Hello. Hello."));
+        assert!(matches_caption_final("sì sì va bene", "Sì! Sì? Va bene."));
+        assert!(!matches_caption_final("visit us", "Visit. US."));
+        assert!(!matches_caption_final("visit paris", "Visit Paris."));
         assert!(matches_caption_final(
             "yes we need ban",
             "Yes, we need bananas today."
