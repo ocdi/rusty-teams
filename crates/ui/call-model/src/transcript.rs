@@ -134,6 +134,9 @@ impl Transcript {
             identical: old.is_some_and(|old| old.text == entry.text),
             prefix: old.is_some_and(|old| entry.text.starts_with(&old.text)),
             matches_final: old.is_some_and(|old| matches_caption_final(&old.text, &entry.text)),
+            comparison: old
+                .filter(|old| old.is_final == Some(false) && entry.is_final == Some(true))
+                .map(|old| trace::Comparison::new(&old.text, &entry.text)),
         }
         .record();
     }

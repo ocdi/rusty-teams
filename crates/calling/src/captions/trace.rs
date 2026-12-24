@@ -157,6 +157,57 @@ pub enum Action {
     LatePartial,
 }
 
+// Diagnostic comparisons only. Never use these relaxed checks to merge rows.
+pub struct Comparison {
+    word_count: std::cmp::Ordering,
+    case_only: bool,
+    hidden_marks: bool,
+    same_words: bool,
+    same_letters_digits: bool,
+    added_suffix: bool,
+}
+
+impl Comparison {
+    pub fn new(before: &str, after: &str) -> Self {
+        let hidden = |c: char| matches!(c, '\u{ad}' | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
+        let clean = |s: &str| {
+            s.chars()
+                .filter(|&c| !hidden(c))
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        };
+        let compact = |s: &str| {
+            s.chars()
+                .filter(|c| c.is_alphanumeric())
+                .collect::<String>()
+        };
+        let left = clean(before);
+        let right = clean(after);
+        let a = compact(&left);
+        let b = compact(&right);
+        Self {
+            word_count: after
+                .split_whitespace()
+                .count()
+                .cmp(&before.split_whitespace().count()),
+            case_only: before != after && before.to_lowercase() == after.to_lowercase(),
+            hidden_marks: before.chars().chain(after.chars()).any(hidden),
+            same_words: left
+                .split_whitespace()
+                .map(compact)
+                .eq(right.split_whitespace().map(compact)),
+            same_letters_digits: a == b,
+            added_suffix: !a.is_empty() && a != b && b.starts_with(&a),
+        }
+    }
+
+    fn metadata(&self) -> Value {
+        json!({"word_count":format!("{:?}", self.word_count), "case_only":self.case_only,
+            "hidden_marks":self.hidden_marks, "same_words":self.same_words,
+            "same_letters_digits":self.same_letters_digits, "added_suffix":self.added_suffix})
+    }
+}
+
 pub struct Decision<'a> {
     pub action: Action,
     pub row: Option<usize>,
@@ -169,6 +220,7 @@ pub struct Decision<'a> {
     pub identical: bool,
     pub prefix: bool,
     pub matches_final: bool,
+    pub comparison: Option<Comparison>,
 }
 
 impl Decision<'_> {
@@ -178,7 +230,8 @@ impl Decision<'_> {
             "id":label(if self.source == CaptionIdSource::Speaker {"user"} else {"id"}, self.id),
             "source":format!("{:?}",self.source), "final":self.is_final,
             "previous":self.previous, "gap_ms":self.gap_ms, "identical":self.identical,
-            "prefix":self.prefix, "matches_final":self.matches_final})
+            "prefix":self.prefix, "matches_final":self.matches_final,
+            "comparison":self.comparison.as_ref().map(Comparison::metadata)})
     }
 
     pub fn record(self) {
@@ -222,6 +275,7 @@ mod tests {
             identical: false,
             prefix: false,
             matches_final: false,
+            comparison: Some(Comparison::new("private", &entry.text)),
         }
         .metadata();
         assert!(received["utterance"].is_string());
@@ -234,6 +288,20 @@ mod tests {
             assert!(!output.contains("private"));
             assert!(!output.contains("\"987654321\""));
         }
+    }
+
+    #[test]
+    fn caption_trace_distinguishes_final_edits_without_recording_words() {
+        let marks = Comparison::new("hello hello", "Hello,\u{200b} hello.");
+        assert!(marks.hidden_marks && marks.same_words);
+        let case = Comparison::new("hello hello", "Hello Hello");
+        assert!(case.case_only && case.same_words && !case.hidden_marks);
+        let boundary = Comparison::new("hello hello", "Hello,hello.");
+        assert!(boundary.same_letters_digits && !boundary.same_words);
+        assert_eq!(boundary.word_count, std::cmp::Ordering::Less);
+        let longer = Comparison::new("hello", "Hello, hello.");
+        assert!(longer.added_suffix && !longer.same_letters_digits);
+        assert!(!longer.metadata().to_string().contains("hello"));
     }
 
     #[test]
