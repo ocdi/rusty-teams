@@ -952,6 +952,7 @@ fn demo_caption(people: &[Person], tick: usize) -> Option<CaptionEntry> {
     let words: Vec<&str> = text.split(' ').collect();
     let shown = ((within + 1) * CAPTION_WORDS_PER_TICK).min(words.len());
     let (mri, name) = people.get(speaker % people.len().max(1))?;
+    calling::captions::trace::demo(text, shown);
     Some(CaptionEntry {
         id: format!("demo-caption-{}", tick / (CAPTION_HOLD_TICKS * 2)),
         id_source: calling::captions::CaptionIdSource::Utterance,

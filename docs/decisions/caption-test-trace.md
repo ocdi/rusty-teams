@@ -1,0 +1,33 @@
+# Caption diagnostics on the combined test branch
+
+To investigate duplicate rows, compare incoming caption field types, relative
+times and parser decisions with transcript updates. The trace is off by default.
+It replaces speaker and result IDs with labels that change on each launch.
+Live captions, names, original IDs and service payloads stay out of the file.
+Timing and speech patterns can still be sensitive. Keep the file private and
+delete it after testing.
+
+Quit all running instances first. In PowerShell from the checkout:
+
+```powershell
+$trace = Join-Path $env:TEMP "captions-$(New-Guid).jsonl"
+$env:RUSTY_TEAMS_CAPTION_TRACE = $trace
+try { Start-Process .\target\release\teams.exe }
+finally { Remove-Item Env:RUSTY_TEAMS_CAPTION_TRACE }
+Get-Content $trace -Wait
+```
+
+The destination must be a new absolute `.jsonl` path. Allow the app to start
+before reading the file. Ctrl+C stops the viewer. Quit the app to stop tracing.
+The trace covers the entire process. It stops at 2 MiB and can drop events if
+the writer falls behind or the process exits.
+
+`frame` counts the two caption arrays. `item` shows the source, field types,
+labels, finality and whether the parser emitted, skipped or deduplicated it.
+`decision` shows the transcript row and action. `previous` refers to the most
+recent row in transcript order for that speaker in the search window. Text
+comparisons against that row help explain unexpected `New` actions.
+
+For exact **synthetic** demo text only, set `RUSTY_TEAMS_CAPTION_RAW_DEMO=1`
+and `TEAMS_DEMO_CALL=recording` in the process environment and launch with
+`--demo` using a new trace path. Only the built-in demo generator writes text.

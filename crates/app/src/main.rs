@@ -310,6 +310,7 @@ fn main() {
     }
     #[cfg(any(windows, target_os = "linux"))]
     updater::clean_up_old_binary();
+    calling::captions::trace::start(app_base::version::build_version());
     let mut session = AccountSession::open(account, &arguments);
     let store = session.store.clone();
     let stored_diag = store

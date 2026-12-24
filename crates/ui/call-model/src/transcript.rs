@@ -2,6 +2,7 @@ use std::collections::VecDeque;
 use std::time::{Duration, Instant};
 
 use calling::captions::CaptionIdSource;
+use calling::captions::trace::{self, Action};
 
 const RECENT_WINDOW: usize = 16;
 
@@ -104,6 +105,39 @@ pub struct Transcript {
 }
 
 impl Transcript {
+    fn trace_decision(&self, entry: &TranscriptEntry, action: Action, row: Option<usize>) {
+        if !trace::enabled() {
+            return;
+        }
+        let previous = self
+            .entries
+            .iter()
+            .enumerate()
+            .rev()
+            .take(RECENT_WINDOW)
+            .find(|(_, old)| old.same_speaker(entry));
+        let old = previous.map(|(_, old)| old);
+        trace::Decision {
+            action,
+            row,
+            id: &entry.id,
+            source: entry.id_source,
+            speaker: &entry.user_id,
+            is_final: entry.is_final,
+            previous: previous.map(|(i, _)| i),
+            gap_ms: old.map(|old| {
+                entry
+                    .updated
+                    .saturating_duration_since(old.updated)
+                    .as_millis()
+            }),
+            identical: old.is_some_and(|old| old.text == entry.text),
+            prefix: old.is_some_and(|old| entry.text.starts_with(&old.text)),
+            matches_final: old.is_some_and(|old| matches_caption_final(&old.text, &entry.text)),
+        }
+        .record();
+    }
+
     /// Return the row so the overlay and transcript update the same utterance.
     pub(crate) fn note(&mut self, mut entry: TranscriptEntry) -> Option<(usize, &TranscriptEntry)> {
         if entry.id_source == CaptionIdSource::Result
@@ -112,6 +146,7 @@ impl Transcript {
                 .iter()
                 .any(|(user, id)| user == &entry.user_id && id == &entry.id)
         {
+            self.trace_decision(&entry, Action::Superseded, None);
             return None;
         }
         let start = self.entries.len().saturating_sub(RECENT_WINDOW);
@@ -134,10 +169,21 @@ impl Transcript {
             });
         if let Some(position) = known {
             let row = start + position;
-            let existing = &mut self.entries[row];
+            let existing = &self.entries[row];
             if existing.is_final == Some(true) && entry.is_final != Some(true) {
+                self.trace_decision(&entry, Action::LatePartial, Some(row));
                 return None;
             }
+            let action = if existing.id_source != CaptionIdSource::Speaker
+                && existing.id_source == entry.id_source
+                && existing.id == entry.id
+            {
+                Action::UpdateId
+            } else {
+                Action::UpdateText
+            };
+            self.trace_decision(&entry, action, Some(row));
+            let existing = &mut self.entries[row];
             if existing.id_source == CaptionIdSource::Result
                 && (existing.id != entry.id || existing.id_source != entry.id_source)
             {
@@ -152,6 +198,7 @@ impl Transcript {
             Some((row, existing))
         } else {
             let row = self.entries.len();
+            self.trace_decision(&entry, Action::New, Some(row));
             self.entries.push(entry);
             Some((row, &self.entries[row]))
         }

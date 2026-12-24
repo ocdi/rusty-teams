@@ -5,6 +5,8 @@ use serde_json::{Value, json};
 use crate::roster::CaptionBot;
 use crate::trouter_events::CallbackLinks;
 
+pub mod trace;
+
 pub const CAPTIONS_DATA_ID: u8 = 3;
 pub const RECORDING_BOT_MRI: &str = "28:bdd75849-e0a6-4cce-8fc1-d7c0d4da43e5";
 pub const RECORDER_RESOURCE: &str = "4580fd1d-e5a3-4f56-9ad1-aab0e3bf8f76";
@@ -44,19 +46,38 @@ pub enum CaptionState {
 }
 
 pub fn parse_caption_message(payload: &[u8]) -> Vec<CaptionEntry> {
+    let trace = trace::frame();
     let Ok(message) = serde_json::from_slice::<Value>(payload) else {
+        if let Some(frame) = trace {
+            frame.summary(None);
+        }
         return Vec::new();
     };
+    if let Some(frame) = &trace {
+        frame.summary(Some(&message));
+    }
     let mut seen = HashSet::new();
-    [RECOGNITION_RESULTS, TEXT_TRACKS]
-        .into_iter()
-        .filter_map(|key| message[key].as_array())
-        .flatten()
-        .filter_map(entry_from)
-        // A speaker ID is only a fallback. Repeated words without an utterance
-        // ID could be separate captions.
-        .filter(|entry| entry.id_source == CaptionIdSource::Speaker || seen.insert(entry.clone()))
-        .collect()
+    let mut entries = Vec::new();
+    for key in [RECOGNITION_RESULTS, TEXT_TRACKS] {
+        let Some(items) = message[key].as_array() else {
+            continue;
+        };
+        for (index, item) in items.iter().enumerate() {
+            let entry = entry_from(item);
+            // A speaker ID is only a fallback. Repeated words without an utterance
+            // ID could be separate captions.
+            let keep = entry.as_ref().is_some_and(|entry| {
+                entry.id_source == CaptionIdSource::Speaker || seen.insert(entry.clone())
+            });
+            if let Some(frame) = &trace {
+                frame.item(key, index, item, entry.as_ref(), keep);
+            }
+            if let Some(entry) = entry.filter(|_| keep) {
+                entries.push(entry);
+            }
+        }
+    }
+    entries
 }
 
 fn entry_from(item: &Value) -> Option<CaptionEntry> {
