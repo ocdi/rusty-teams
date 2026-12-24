@@ -5,7 +5,7 @@ use calling::captions::CaptionIdSource;
 
 const RECENT_WINDOW: usize = 16;
 
-// A final result can capitalize sentence starts and add punctuation. Keep word
+// A final result can capitalize names and sentence starts. Keep word
 // boundaries, apostrophes, hyphens and punctuation inside numbers significant.
 fn matches_caption_final(partial: &str, final_text: &str) -> bool {
     fn unpunctuated(word: &str) -> &str {
@@ -13,22 +13,22 @@ fn matches_caption_final(partial: &str, final_text: &str) -> bool {
     }
     let mut before = partial.split_whitespace().enumerate().peekable();
     let mut after = final_text.split_whitespace();
-    let mut sentence_start = true;
     while let Some((index, raw)) = before.next() {
         let Some(final_word) = after.next() else {
             return false;
         };
         let word = unpunctuated(raw);
         let next = unpunctuated(final_word);
-        let same = if sentence_start {
+        let same = word == next || {
             let mut left = word.chars();
             let mut right = next.chars();
             let (Some(a), Some(b)) = (left.next(), right.next()) else {
                 return false;
             };
-            a.to_lowercase().eq(b.to_lowercase()) && left.as_str() == right.as_str()
-        } else {
-            word == next
+            a.is_lowercase()
+                && b.is_uppercase()
+                && a.to_lowercase().eq(b.to_lowercase())
+                && left.as_str() == right.as_str()
         };
         if !same {
             // Only the last word may be unfinished. Require matching context
@@ -39,7 +39,6 @@ fn matches_caption_final(partial: &str, final_text: &str) -> bool {
                     .strip_prefix(word)
                     .is_some_and(|tail| completes_word(word, tail));
         }
-        sentence_start = final_word.ends_with(['.', '?', '!', '…']);
     }
     after.next().is_none() && partial.chars().any(char::is_alphanumeric)
 }
@@ -108,6 +107,15 @@ impl TranscriptEntry {
             return true;
         }
         next.text.strip_prefix(&self.text).is_some_and(|tail| {
+            // Before the first space, only join successive explicit partial
+            // results with a substantial prefix. Leave short words like "no" alone.
+            if results
+                && next.is_final == Some(false)
+                && self.text.chars().nth(3).is_some()
+                && completes_word(&self.text, tail)
+            {
+                return true;
+            }
             tail.is_empty()
                 || tail.starts_with(char::is_whitespace)
                 || tail.starts_with(|c: char| c.is_ascii_punctuation())
@@ -213,7 +221,8 @@ mod tests {
         assert!(matches_caption_final("hello hello", "Hello. Hello."));
         assert!(matches_caption_final("sì sì va bene", "Sì! Sì? Va bene."));
         assert!(!matches_caption_final("visit us", "Visit. US."));
-        assert!(!matches_caption_final("visit paris", "Visit Paris."));
+        assert!(matches_caption_final("visit paris", "Visit Paris."));
+        assert!(!matches_caption_final("visit paris", "Visit PARIS."));
         assert!(matches_caption_final(
             "yes we need ban",
             "Yes, we need bananas today."
@@ -266,6 +275,7 @@ mod tests {
         repeat.is_final = None;
         assert!(!partial.extends_partial(&repeat));
         assert!(!entry("a", "Ana", "Plan", 1).extends_partial(&entry("b", "Ana", "Plan", 2)));
+        assert!(!entry("a", "Ana", "no", 1).extends_partial(&entry("b", "Ana", "nothing", 2)));
     }
 
     #[test]
