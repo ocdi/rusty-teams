@@ -2650,6 +2650,40 @@ mod tests {
     }
 
     #[test]
+    fn caption_repeated_word_fragment_grows_without_merging_completed_repeats() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let start = Instant::now();
+        model.apply(CallUpdate::State(CallState::Connected { since: start }));
+        for (index, (millis, text, done, count)) in [
+            (0, "Florence", false, 1),
+            (1000, "Florence.", true, 1),
+            (5000, "Florence", false, 2),
+            (6500, "Florence.", true, 2),
+            (9400, "Flor", false, 3),
+            (10100, "Flor", false, 3),
+            (10400, "Florence", false, 3),
+            (11900, "Florence.", true, 3),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = start + Duration::from_millis(millis);
+            model.note_caption(caption(&index.to_string(), "Ana", text, done), at);
+            assert_eq!(model.transcript.filtered("").len(), count);
+        }
+        let rows = model.transcript.filtered("");
+        assert!(rows.iter().all(|row| row.text == "Florence."));
+        assert_eq!(rows[2].offset, Duration::from_millis(9400));
+        assert_eq!(
+            model
+                .visible_captions(start + Duration::from_secs(12))
+                .len(),
+            1
+        );
+    }
+
+    #[test]
     fn caption_first_word_can_grow_across_partial_result_ids() {
         let mut model = meeting_with_me();
         model.apply(CallUpdate::Captions(CaptionState::On));

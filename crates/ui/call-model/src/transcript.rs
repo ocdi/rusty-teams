@@ -93,10 +93,14 @@ impl TranscriptEntry {
             self.id_source == CaptionIdSource::Result && next.id_source == CaptionIdSource::Result;
         if self.text == next.text && self.id != next.id {
             // A growing phrase can be sent twice under successive result IDs.
-            // A single repeated word is ambiguous.
+            // For a lone fragment require a quick repeat before it grows.
             return results
                 && next.is_final == Some(false)
-                && self.text.split_whitespace().nth(1).is_some();
+                && (self.text.split_whitespace().nth(1).is_some()
+                    || (next.updated.saturating_duration_since(self.updated)
+                        < Duration::from_secs(1)
+                        && self.text.chars().nth(3).is_some()
+                        && self.text.chars().all(char::is_alphabetic)));
         }
         // A partial can run into the next sentence. The final closes only
         // the first sentence; the following result starts with the remainder.
@@ -401,7 +405,11 @@ mod tests {
         let mut repeat = entry("b", "Ana", "Plan ahead now", 2);
         repeat.is_final = None;
         assert!(!partial.extends_partial(&repeat));
-        assert!(!entry("a", "Ana", "Plan", 1).extends_partial(&entry("b", "Ana", "Plan", 2)));
+        let first = entry("a", "Ana", "Plan", 1);
+        let mut later = entry("b", "Ana", "Plan", 2);
+        later.updated = first.updated + Duration::from_secs(1);
+        assert!(!first.extends_partial(&later));
+        assert!(!entry("a", "Ana", "no", 1).extends_partial(&entry("b", "Ana", "no", 2)));
         assert!(!entry("a", "Ana", "no", 1).extends_partial(&entry("b", "Ana", "nothing", 2)));
     }
 
@@ -486,7 +494,9 @@ mod tests {
     fn an_old_id_far_back_is_a_new_entry() {
         let mut transcript = sample();
         for index in 0..RECENT_WINDOW {
-            transcript.note(entry(&format!("x{index}"), "Ana Example", "filler", 30));
+            let mut completed = entry(&format!("x{index}"), "Ana Example", "filler", 30);
+            completed.is_final = Some(true);
+            transcript.note(completed);
         }
         transcript.note(entry("a", "Ana Example", "again", 99));
         assert_eq!(transcript.filtered("").len(), 3 + RECENT_WINDOW + 1);
