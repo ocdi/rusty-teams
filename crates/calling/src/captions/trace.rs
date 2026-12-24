@@ -209,6 +209,7 @@ impl Comparison {
 }
 
 pub struct Decision<'a> {
+    pub seq: u64,
     pub action: Action,
     pub row: Option<usize>,
     pub id: &'a str,
@@ -225,7 +226,7 @@ pub struct Decision<'a> {
 
 impl Decision<'_> {
     fn metadata(&self) -> Value {
-        json!({"event":"decision", "action":format!("{:?}", self.action),
+        json!({"event":"decision", "seq":self.seq, "action":format!("{:?}", self.action),
             "row":self.row, "speaker":label("user", self.speaker),
             "id":label(if self.source == CaptionIdSource::Speaker {"user"} else {"id"}, self.id),
             "source":format!("{:?}",self.source), "final":self.is_final,
@@ -264,6 +265,7 @@ mod tests {
         let entry = super::super::entry_from(&item).unwrap();
         let received = item_metadata(&item, Some(&entry), true);
         let decision = Decision {
+            seq: 42,
             action: Action::New,
             row: Some(0),
             id: &entry.id,
@@ -279,6 +281,7 @@ mod tests {
         }
         .metadata();
         assert!(received["utterance"].is_string());
+        assert_eq!(decision["seq"], 42);
         assert_eq!(received["utterance"], decision["id"]);
         assert_eq!(received["speaker"], decision["speaker"]);
         assert_eq!(received["final_type"], "string");

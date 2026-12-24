@@ -145,10 +145,10 @@ impl Render for TranscriptPanel {
         let app = self.app.clone();
         let search = h_flex()
             .h(px(SEARCH_HEIGHT))
-            .mx(px(12.))
+            .flex_1()
+            .min_w_0()
             .px(px(10.))
             .gap(px(8.))
-            .flex_none()
             .items_center()
             .rounded(px(6.))
             .border_1()
@@ -157,8 +157,39 @@ impl Render for TranscriptPanel {
             .child(
                 div()
                     .flex_1()
+                    .min_w_0()
                     .child(Input::new(&self.search).appearance(false).bordered(false)),
             );
+        let search = h_flex()
+            .mx(px(12.))
+            .gap(px(8.))
+            .items_center()
+            .flex_none()
+            .child(search)
+            .when(!rows.is_empty(), |bar| {
+                bar.child(
+                    h_flex()
+                        .id("call-transcript-copy")
+                        .h(px(SEARCH_HEIGHT))
+                        .px(px(8.))
+                        .rounded(px(6.))
+                        .border_1()
+                        .border_color(theme::border())
+                        .items_center()
+                        .cursor_pointer()
+                        .text_size(px(13.))
+                        .child(tr("common.copy"))
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            let query = this.search.read(cx).value().to_string();
+                            if let Some(call) = this.app.read(cx).call.as_ref() {
+                                let text = call.model.transcript.panel_text(&query);
+                                if !text.is_empty() {
+                                    cx.write_to_clipboard(ClipboardItem::new_string(text));
+                                }
+                            }
+                        })),
+                )
+            });
         let list = div()
             .id("call-transcript-list")
             .flex_1()

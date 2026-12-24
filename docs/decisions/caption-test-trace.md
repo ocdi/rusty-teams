@@ -36,6 +36,17 @@ screen sharing this view. The caption overlay still consolidates rows.
 Inspection works without a trace path and never adds text to the trace.
 Quit and restart without the variable for the normal panel.
 
+**Copy** beside search copies all matching rows, including those outside the
+viewport. Normal rows include speaker names. Inspection rows omit names and
+include milliseconds and status. Speech itself can identify people. Review
+the excerpt before sharing and remember clipboard history may retain it.
+
+With both inspection and tracing enabled, `#27` in a copied line identifies
+the JSONL `decision` event with `"seq":27` from that launch. Sequence numbers
+restart on launch and survive filtering. The zero-based `row` and action
+also appear in both places. Look for `New` following a partial from the same
+speaker. Copy before the relevant updates leave the 64-entry history.
+
 For exact **synthetic** demo text only, set `RUSTY_TEAMS_CAPTION_RAW_DEMO=1`
 and `TEAMS_DEMO_CALL=recording` in the process environment and launch with
 `--demo` using a new trace path. Only the built-in demo generator writes text.

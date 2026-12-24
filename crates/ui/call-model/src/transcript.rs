@@ -107,13 +107,22 @@ impl TranscriptEntry {
 pub struct Transcript {
     entries: Vec<TranscriptEntry>,
     // For the live panel only. Never pass this history to the trace writer.
-    inspected: VecDeque<TranscriptEntry>,
+    inspected: VecDeque<(TranscriptEntry, String)>,
     // A delayed result can still carry the ID replaced by the final caption.
     superseded: VecDeque<(String, String)>,
 }
 
 impl Transcript {
-    fn trace_decision(&self, entry: &TranscriptEntry, action: Action, row: Option<usize>) {
+    fn trace_decision(&mut self, entry: &TranscriptEntry, action: Action, row: Option<usize>) {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        if !*INSPECT && !trace::enabled() {
+            return;
+        }
+        let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+        if *INSPECT {
+            self.inspect_entry(entry, seq, &action, row);
+        }
         if !trace::enabled() {
             return;
         }
@@ -126,6 +135,7 @@ impl Transcript {
             .find(|(_, old)| old.same_speaker(entry));
         let old = previous.map(|(_, old)| old);
         trace::Decision {
+            seq,
             action,
             row,
             id: &entry.id,
@@ -143,7 +153,10 @@ impl Transcript {
             prefix: old.is_some_and(|old| entry.text.starts_with(&old.text)),
             matches_final: old.is_some_and(|old| matches_caption_final(&old.text, &entry.text)),
             comparison: old
-                .filter(|old| old.is_final == Some(false) && entry.is_final == Some(true))
+                .filter(|old| {
+                    old.is_final == Some(false)
+                        && (entry.is_final == Some(true) || !entry.text.starts_with(&old.text))
+                })
                 .map(|old| trace::Comparison::new(&old.text, &entry.text)),
         }
         .record();
@@ -151,9 +164,6 @@ impl Transcript {
 
     /// Return the row so the overlay and transcript update the same utterance.
     pub(crate) fn note(&mut self, mut entry: TranscriptEntry) -> Option<(usize, &TranscriptEntry)> {
-        if *INSPECT {
-            self.inspect_entry(&entry);
-        }
         if entry.id_source == CaptionIdSource::Result
             && self
                 .superseded
@@ -223,17 +233,25 @@ impl Transcript {
     }
 
     pub fn filtered(&self, query: &str) -> Vec<&TranscriptEntry> {
-        Self::search(self.entries.iter(), query)
+        self.entries.iter().filter(Self::matches(query)).collect()
     }
 
-    fn inspect_entry(&mut self, entry: &TranscriptEntry) {
+    fn inspect_entry(
+        &mut self,
+        entry: &TranscriptEntry,
+        seq: u64,
+        action: &Action,
+        row: Option<usize>,
+    ) {
         if self.inspected.len() == INSPECT_LIMIT {
             self.inspected.pop_front();
         }
         let mut shown = entry.clone();
         shown.id.clear();
         shown.user_id.clear();
-        self.inspected.push_back(shown);
+        let row = row.map_or_else(|| "-".to_string(), |i| i.to_string());
+        self.inspected
+            .push_back((shown, format!("#{seq} row={row} {action:?}")));
     }
 
     pub fn panel_rows(&self, query: &str) -> Vec<(&TranscriptEntry, String)> {
@@ -244,30 +262,44 @@ impl Transcript {
                 .map(|e| (e, e.text.clone()))
                 .collect();
         }
-        Self::search(self.inspected.iter(), query)
-            .into_iter()
-            .map(|e| {
+        let matches = Self::matches(query);
+        self.inspected
+            .iter()
+            .filter(|(e, _)| matches(&e))
+            .map(|(e, label)| {
                 let status = match e.is_final {
                     Some(true) => "final",
                     Some(false) => "partial",
                     None => "unknown",
                 };
-                (e, format!("[{status}] {:?}", e.text))
+                (e, format!("{label} [{status}] {:?}", e.text))
             })
             .collect()
     }
 
-    fn search<'a>(
-        rows: impl Iterator<Item = &'a TranscriptEntry>,
-        query: &str,
-    ) -> Vec<&'a TranscriptEntry> {
+    pub fn panel_text(&self, query: &str) -> String {
+        self.panel_rows(query)
+            .into_iter()
+            .map(|(entry, text)| {
+                let time = clock_label(entry.offset);
+                if self.inspected.is_empty() {
+                    format!("{time} {}: {text}", entry.speaker)
+                } else {
+                    // Inspection excerpts often leave the app for troubleshooting.
+                    format!("{time}.{:03} {text}", entry.offset.subsec_millis())
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+    }
+
+    fn matches(query: &str) -> impl Fn(&&TranscriptEntry) -> bool {
         let needle = query.trim().to_lowercase();
-        rows.filter(|entry| {
+        move |entry| {
             needle.is_empty()
                 || entry.text.to_lowercase().contains(&needle)
                 || entry.speaker.to_lowercase().contains(&needle)
-        })
-        .collect()
+        }
     }
 }
 
@@ -337,20 +369,43 @@ mod tests {
     }
 
     #[test]
+    fn caption_copy_respects_search_order_and_inspection_privacy() {
+        let mut transcript = Transcript::default();
+        transcript.entries.push(entry("one", "Ana", "First", 2));
+        transcript.entries.push(entry("two", "Bo", "Second", 3));
+        assert_eq!(
+            transcript.panel_text(""),
+            "00:02 Ana: First\n00:03 Bo: Second"
+        );
+        assert_eq!(transcript.panel_text("SECOND"), "00:03 Bo: Second");
+        assert!(transcript.panel_text("missing").is_empty());
+        let mut item = entry("three", "Ana", "First", 2);
+        item.offset += Duration::from_millis(123);
+        transcript.inspect_entry(&item, 12, &Action::New, Some(2));
+        item.is_final = Some(true);
+        item.text = "First.".into();
+        transcript.inspect_entry(&item, 13, &Action::UpdateText, Some(2));
+        assert_eq!(
+            transcript.panel_text("ana"),
+            "00:02.123 #12 row=2 New [partial] \"First\"\n00:02.123 #13 row=2 UpdateText [final] \"First.\""
+        );
+    }
+
+    #[test]
     fn caption_inspection_shows_intermediate_text_only_in_the_panel() {
         let mut transcript = Transcript::default();
         for i in 0..=INSPECT_LIMIT {
             let mut item = entry("one", "Ana", &format!("word {i}"), 1);
             item.is_final = Some(i == INSPECT_LIMIT);
             if !*INSPECT {
-                transcript.inspect_entry(&item);
+                transcript.inspect_entry(&item, i as u64, &Action::UpdateId, Some(0));
             }
             transcript.note(item);
         }
         let rows = transcript.panel_rows("word");
         assert_eq!(rows.len(), INSPECT_LIMIT);
-        assert_eq!(rows[0].1, "[partial] \"word 1\"");
-        assert_eq!(rows.last().unwrap().1, "[final] \"word 64\"");
+        assert!(rows[0].1.ends_with("[partial] \"word 1\""));
+        assert!(rows.last().unwrap().1.ends_with("[final] \"word 64\""));
         assert_eq!(transcript.filtered("").len(), 1);
         assert_eq!(transcript.filtered("")[0].text, "word 64");
     }
