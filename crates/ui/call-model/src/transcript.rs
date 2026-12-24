@@ -7,7 +7,7 @@ const RECENT_WINDOW: usize = 16;
 
 // A final result can capitalize the first letter and add punctuation. Keep word
 // boundaries, apostrophes, hyphens and punctuation inside numbers significant.
-fn same_caption_words(partial: &str, final_text: &str) -> bool {
+fn matches_caption_final(partial: &str, final_text: &str) -> bool {
     fn words(text: &str) -> impl Iterator<Item = &str> {
         text.split_whitespace()
             .map(|word| word.trim_end_matches([',', '.', '?', '!', ':', ';', '…']))
@@ -22,10 +22,30 @@ fn same_caption_words(partial: &str, final_text: &str) -> bool {
     let (Some(a), Some(b)) = (left.next(), right.next()) else {
         return false;
     };
-    a.to_lowercase().eq(b.to_lowercase())
-        && left.as_str() == right.as_str()
-        && before.eq(after)
-        && partial.chars().any(char::is_alphanumeric)
+    if !a.to_lowercase().eq(b.to_lowercase()) || left.as_str() != right.as_str() {
+        return false;
+    }
+    let mut before = before.peekable();
+    while let Some(word) = before.next() {
+        let Some(next) = after.next() else {
+            return false;
+        };
+        if word != next {
+            // Only the last word may be unfinished. Require matching context
+            // before it so a lone "no" never absorbs "nothing".
+            return before.peek().is_none()
+                && next
+                    .strip_prefix(word)
+                    .is_some_and(|tail| completes_word(word, tail));
+        }
+    }
+    after.next().is_none() && partial.chars().any(char::is_alphanumeric)
+}
+
+fn completes_word(fragment: &str, tail: &str) -> bool {
+    !fragment.is_empty()
+        && fragment.chars().all(char::is_alphabetic)
+        && tail.starts_with(char::is_alphabetic)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -58,7 +78,7 @@ impl TranscriptEntry {
         {
             return false;
         }
-        if next.is_final == Some(true) && same_caption_words(&self.text, &next.text) {
+        if next.is_final == Some(true) && matches_caption_final(&self.text, &next.text) {
             return true;
         }
         if next.id_source == CaptionIdSource::Utterance {
@@ -68,6 +88,10 @@ impl TranscriptEntry {
             tail.is_empty()
                 || tail.starts_with(char::is_whitespace)
                 || tail.starts_with(|c: char| c.is_ascii_punctuation())
+                || self
+                    .text
+                    .rsplit_once(char::is_whitespace)
+                    .is_some_and(|(_, fragment)| completes_word(fragment, tail))
         })
     }
 }
@@ -161,13 +185,20 @@ mod tests {
 
     #[test]
     fn caption_punctuation_preserves_word_boundaries_and_numbers() {
-        assert!(same_caption_words("Sì sì", "Sì, sì!"));
-        assert!(same_caption_words("è vero", "È vero."));
-        assert!(!same_caption_words("visit us", "Visit US."));
-        assert!(!same_caption_words("we're here", "were here."));
-        assert!(!same_caption_words("1,200", "1200"));
-        assert!(!same_caption_words("now here", "nowhere."));
-        assert!(!same_caption_words("go", "go, go."));
+        assert!(matches_caption_final("Sì sì", "Sì, sì!"));
+        assert!(matches_caption_final("è vero", "È vero."));
+        assert!(matches_caption_final(
+            "yes we need ban",
+            "Yes, we need bananas today."
+        ));
+        assert!(!matches_caption_final("no", "nothing"));
+        assert!(!matches_caption_final("buy 10", "buy 100"));
+        assert!(!matches_caption_final("buy ban today", "buy bananas today"));
+        assert!(!matches_caption_final("visit us", "Visit US."));
+        assert!(!matches_caption_final("we're here", "were here."));
+        assert!(!matches_caption_final("1,200", "1200"));
+        assert!(!matches_caption_final("now here", "nowhere."));
+        assert!(!matches_caption_final("go", "go, go."));
     }
 
     fn entry(id: &str, speaker: &str, text: &str, seconds: u64) -> TranscriptEntry {
@@ -189,6 +220,19 @@ mod tests {
         transcript.note(entry("b", "Bo Sample", "The build is green", 9));
         transcript.note(entry("c", "Ana Example", "Great, then we ship", 14));
         transcript
+    }
+
+    #[test]
+    fn caption_partial_can_finish_a_word_before_the_final_arrives() {
+        let mut transcript = Transcript::default();
+        transcript.note(entry("a", "Ana", "We need ban", 1));
+        transcript.note(entry("b", "Ana", "We need bananas", 2));
+        let mut last = entry("c", "Ana", "We need bananas.", 3);
+        last.is_final = Some(true);
+        transcript.note(last);
+        assert_eq!(transcript.entries.len(), 1);
+        assert_eq!(transcript.entries[0].text, "We need bananas.");
+        assert_eq!(transcript.entries[0].offset, Duration::from_secs(1));
     }
 
     #[test]
