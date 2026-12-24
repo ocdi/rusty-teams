@@ -17,7 +17,9 @@ finally { Remove-Item Env:RUSTY_TEAMS_CAPTION_TRACE }
 Get-Content $trace -Wait
 ```
 
-The destination must be a new absolute `.jsonl` path. Allow the app to start
+The destination must be an absolute `.jsonl` path. If it already exists,
+the next launch uses `-1.jsonl`, `-2.jsonl`, and so on, up to `-1000.jsonl`.
+Allow the app to start
 before reading the file. Ctrl+C stops the viewer. Quit the app to stop tracing.
 The trace covers the entire process. It stops at 2 MiB and can drop events if
 the writer falls behind or the process exits.

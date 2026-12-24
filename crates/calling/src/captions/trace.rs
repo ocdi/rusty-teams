@@ -42,7 +42,23 @@ impl Writer {
         options.write(true).create_new(true);
         #[cfg(unix)]
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut file = options.open(path)?;
+        // A second launch from the same shell inherits the original path.
+        // Keep each run separate: event numbers start again at one.
+        let mut candidate = path.to_owned();
+        let mut suffix = 0;
+        let mut file = loop {
+            match options.open(&candidate) {
+                Err(error)
+                    if error.kind() == std::io::ErrorKind::AlreadyExists && suffix < 1000 =>
+                {
+                    suffix += 1;
+                    let mut name = path.file_stem().unwrap().to_owned();
+                    name.push(format!("-{suffix}.jsonl"));
+                    candidate = path.with_file_name(name);
+                }
+                result => break result?,
+            }
+        };
         let (output, input) = mpsc::sync_channel::<Value>(256);
         std::thread::Builder::new()
             .name("caption-trace".into())
@@ -312,7 +328,13 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("trace.jsonl");
         std::fs::write(&path, "keep").unwrap();
-        assert!(Writer::start(&path).is_err());
+        std::fs::write(dir.path().join("trace-1.jsonl"), "older").unwrap();
+        let _writer = Writer::start(&path).unwrap();
+        assert!(dir.path().join("trace-2.jsonl").is_file());
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("trace-1.jsonl")).unwrap(),
+            "older"
+        );
         assert_eq!(std::fs::read_to_string(path).unwrap(), "keep");
         assert!(Writer::start(Path::new("relative.jsonl")).is_err());
     }
