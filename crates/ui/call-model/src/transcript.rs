@@ -111,12 +111,17 @@ impl TranscriptEntry {
             return true;
         }
         next.text.strip_prefix(&self.text).is_some_and(|tail| {
-            // Before the first space, only join successive explicit partial
-            // results with a substantial prefix. Leave short words like "no" alone.
+            // The final may complete a lone fragment without an intervening
+            // partial. In that case require a single word plus punctuation.
             if results
-                && next.is_final == Some(false)
                 && self.text.chars().nth(3).is_some()
                 && completes_word(&self.text, tail)
+                && (next.is_final == Some(false)
+                    || (next.is_final == Some(true)
+                        && tail
+                            .trim_end_matches(['.', '?', '!', '…'])
+                            .chars()
+                            .all(char::is_alphabetic)))
             {
                 return true;
             }
@@ -284,6 +289,20 @@ mod tests {
         assert!(!first.extends_partial(&later));
         assert!(!entry("a", "Ana", "no", 1).extends_partial(&entry("b", "Ana", "no", 2)));
         assert!(!entry("a", "Ana", "no", 1).extends_partial(&entry("b", "Ana", "nothing", 2)));
+    }
+
+    #[test]
+    fn caption_single_fragment_cannot_absorb_a_different_phrase() {
+        let first = entry("a", "Ana", "Plan", 1);
+        let mut next = entry("b", "Ana", "Planet earth.", 2);
+        next.is_final = Some(true);
+        assert!(!first.extends_partial(&next));
+        next.text = "Planet.".into();
+        next.id_source = CaptionIdSource::Utterance;
+        assert!(!first.extends_partial(&next));
+        next.id_source = CaptionIdSource::Result;
+        next.updated = first.updated + crate::model::CAPTION_SHOWN;
+        assert!(!first.extends_partial(&next));
     }
 
     #[test]

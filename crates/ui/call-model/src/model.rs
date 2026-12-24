@@ -2612,6 +2612,20 @@ mod tests {
     }
 
     #[test]
+    fn caption_first_word_can_finish_directly_in_the_final_result() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let start = Instant::now();
+        model.note_caption(caption("a", "Ana", "Floren", false), start);
+        let at = start + Duration::from_millis(1174);
+        model.note_caption(caption("b", "Ana", "Florence.", true), at);
+        assert_eq!(model.visible_captions(at).len(), 1);
+        let rows = model.transcript.filtered("");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text, "Florence.");
+    }
+
+    #[test]
     fn caption_first_word_can_grow_across_partial_result_ids() {
         let mut model = meeting_with_me();
         model.apply(CallUpdate::Captions(CaptionState::On));
