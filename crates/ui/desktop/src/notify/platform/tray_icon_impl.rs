@@ -14,16 +14,17 @@ const TRAY_ICON_SIZE: u32 = 32;
 const TRAY_DOT_RADIUS: f32 = 6.;
 
 const ID_OPEN: &str = "open";
-const ID_MEETING: &str = "back-to-meeting";
 const ID_NOTIFICATIONS: &str = "notifications";
 const ID_QUIT: &str = "quit";
 const ID_RESET_STATUS: &str = "status:reset";
 
 pub struct Tray {
     icon: TrayIcon,
+    #[cfg(target_os = "macos")]
     menu: Menu,
+    #[cfg(target_os = "macos")]
+    meetings: Vec<MenuItem>,
     open: MenuItem,
-    meeting: MenuItem,
     status: Submenu,
     status_items: Vec<CheckMenuItem>,
     duration_items: Vec<MenuItem>,
@@ -102,12 +103,6 @@ impl Tray {
         let (plain, with_dot) = tray_icons(icon_png)?;
         *waker_slot() = Some(waker);
         let open = MenuItem::with_id(ID_OPEN, tray_menu_label("tray.open"), true, None);
-        let meeting = MenuItem::with_id(
-            ID_MEETING,
-            tray_menu_label("tray.back_to_meeting"),
-            true,
-            None,
-        );
         let status_items: Vec<CheckMenuItem> = tray_status::STATUS_CHOICES
             .into_iter()
             .map(|kind| {
@@ -169,9 +164,6 @@ impl Tray {
             &quit,
         ])
         .ok()?;
-        if presence.in_meeting {
-            menu.insert(&meeting, 1).ok()?;
-        }
         let icon = TrayIconBuilder::new()
             .with_icon(plain.clone())
             .with_tooltip(app_base::app_name())
@@ -181,9 +173,11 @@ impl Tray {
             .ok()?;
         Some(Tray {
             icon,
+            #[cfg(target_os = "macos")]
             menu,
+            #[cfg(target_os = "macos")]
+            meetings: Vec::new(),
             open,
-            meeting,
             status,
             status_items,
             duration_items,
@@ -196,11 +190,30 @@ impl Tray {
         })
     }
 
+    #[cfg(target_os = "macos")]
+    pub fn set_meetings(&mut self, title: String, meetings: Vec<super::MeetingShortcut>) {
+        for item in self.meetings.drain(..) {
+            let _ = self.menu.remove(&item);
+        }
+        if meetings.is_empty() {
+            return;
+        }
+        self.meetings.push(MenuItem::new(title, false, None));
+        for meeting in meetings {
+            self.meetings.push(MenuItem::with_id(
+                format!("meeting:{}", meeting.key),
+                meeting.label,
+                true,
+                None,
+            ));
+        }
+        for (index, item) in self.meetings.iter().enumerate() {
+            let _ = self.menu.insert(item, 3 + index);
+        }
+    }
+
     pub fn relocalize(&self) {
         let _ = self.open.set_text(tray_menu_label("tray.open"));
-        let _ = self
-            .meeting
-            .set_text(tray_menu_label("tray.back_to_meeting"));
         let _ = self
             .notifications
             .set_text(tray_menu_label("tray.notifications"));
@@ -241,12 +254,13 @@ impl Tray {
             let id = event.id.0.as_str();
             let command = match id {
                 ID_OPEN => TrayCommand::Open,
-                ID_MEETING => TrayCommand::BackToMeeting,
                 ID_NOTIFICATIONS => TrayCommand::Notifications,
                 ID_QUIT => TrayCommand::Quit,
                 ID_RESET_STATUS => TrayCommand::ResetStatus,
                 other => {
-                    if let Some(kind) = tray_status::parse_kind_id(other) {
+                    if let Some(key) = other.strip_prefix("meeting:").and_then(|s| s.parse().ok()) {
+                        TrayCommand::Meeting(key)
+                    } else if let Some(kind) = tray_status::parse_kind_id(other) {
                         TrayCommand::SetStatus(kind)
                     } else if let Some(duration) = tray_status::parse_duration_id(other) {
                         TrayCommand::SetStatusDuration(duration)
@@ -272,16 +286,6 @@ impl Tray {
 
     pub fn sync(&self, presence: TrayPresence) {
         self.relocalize();
-        let shown = self
-            .menu
-            .items()
-            .iter()
-            .any(|item| item.id() == self.meeting.id());
-        if presence.in_meeting && !shown {
-            let _ = self.menu.insert(&self.meeting, 1);
-        } else if !presence.in_meeting && shown {
-            let _ = self.menu.remove(&self.meeting);
-        }
         let _ = self.status.set_text(&presence.title);
         for (item, kind) in self
             .status_items
