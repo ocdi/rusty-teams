@@ -2650,6 +2650,60 @@ mod tests {
     }
 
     #[test]
+    fn caption_shorter_final_leaves_room_for_the_next_sentence() {
+        let mut model = meeting_with_me();
+        let start = Instant::now();
+        model.apply(CallUpdate::State(CallState::Connected { since: start }));
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let updates = [
+            ("Ready we should", false),
+            ("Ready.", true),
+            ("We should go bring the", false),
+            ("We should go.", true),
+            ("Bring the map.", true),
+        ];
+        for (i, (text, done)) in updates.into_iter().enumerate() {
+            let at = start + Duration::from_millis(i as u64 * 500);
+            model.note_caption(caption(&i.to_string(), "Ana", text, done), at);
+            let lines = model.visible_captions(at);
+            assert_eq!(lines.last().unwrap().text, text);
+            assert_eq!(model.transcript.filtered("").len(), 1 + i / 2);
+            assert_eq!(lines.len(), (1 + i / 2).min(2));
+        }
+        let rows = model.transcript.filtered("");
+        for (i, text) in ["Ready.", "We should go.", "Bring the map."]
+            .iter()
+            .enumerate()
+        {
+            assert_eq!(rows[i].text, *text);
+            assert_eq!(rows[i].offset, Duration::from_secs(i as u64));
+        }
+    }
+
+    #[test]
+    fn caption_identical_partial_with_a_new_result_id_keeps_growing() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let now = Instant::now();
+        for (i, (text, done)) in [
+            ("Bring the map", false),
+            ("Bring the map", false),
+            ("Bring the map tomorrow", false),
+            ("Bring the map tomorrow.", true),
+            ("Bring the map tomorrow.", true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let at = now + Duration::from_millis(i as u64 * 300);
+            model.note_caption(caption(&i.to_string(), "Ana", text, done), at);
+            let count = if i == 4 { 2 } else { 1 };
+            assert_eq!(model.transcript.filtered("").len(), count);
+            assert_eq!(model.visible_captions(at).len(), count);
+        }
+    }
+
+    #[test]
     fn caption_prefix_alone_does_not_prove_the_first_line_was_partial() {
         let mut model = meeting_with_me();
         model.apply(CallUpdate::Captions(CaptionState::On));
