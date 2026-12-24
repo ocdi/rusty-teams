@@ -95,11 +95,7 @@ impl<T: MessageTransport> ChatListing<T> {
     }
 
     pub async fn conversation(&self, conversation_id: &str) -> Result<Value> {
-        let url = format!(
-            "{}/{}?{VIEW}",
-            self.conversations_url(),
-            encode(conversation_id)
-        );
+        let url = crate::conversations::thread_url(&self.region, conversation_id);
         self.get(&url).await
     }
 
@@ -247,8 +243,15 @@ impl<T: MessageTransport> ChatListing<T> {
     }
 }
 
-const REGIONAL_HOST_SUFFIX: &str = ".msg.teams.microsoft.com";
-const PROXY_HOSTS: [&str; 2] = ["teams.cloud.microsoft", "teams.microsoft.com"];
+const REGIONAL_HOST_SUFFIXES: [&str; 2] = [".msg.teams.microsoft.com", ".msg.teams.microsoft.us"];
+const PROXY_HOSTS: [&str; 6] = [
+    "teams.cloud.microsoft",
+    "teams.cloud.microsoft.mcas.ms",
+    "teams.microsoft.com",
+    "teams.microsoft.com.mcas.ms",
+    "gov.teams.microsoft.us",
+    "dod.teams.microsoft.us",
+];
 
 enum PageTarget<'a> {
     Messages(&'a str),
@@ -294,7 +297,10 @@ fn page_query(target: PageTarget<'_>, link: &str) -> std::result::Result<Option<
             ["api", "chatsvc", region, "v1", rest @ ..] if !region.is_empty() => rest,
             _ => return Err(shape()),
         }
-    } else if host.ends_with(REGIONAL_HOST_SUFFIX) && host.len() > REGIONAL_HOST_SUFFIX.len() {
+    } else if REGIONAL_HOST_SUFFIXES
+        .iter()
+        .any(|suffix| host.ends_with(suffix) && host.len() > suffix.len())
+    {
         match segments.as_slice() {
             ["v1", rest @ ..] => rest,
             _ => return Err(shape()),
@@ -350,7 +356,7 @@ fn arrival_ms(message: &Value) -> Option<i64> {
 }
 
 /// When the message last changed: its `version`, else its arrival.
-fn change_ms(message: &Value) -> Option<i64> {
+pub(crate) fn change_ms(message: &Value) -> Option<i64> {
     message
         .get("version")
         .and_then(crate::json_id::id_text)
@@ -418,12 +424,15 @@ mod tests {
     #[tokio::test]
     async fn channel_roster_follows_member_pages_on_the_original_proxy() {
         let transport = canned(vec![
-            json!({"members":[{"id":"self"}],"nextLink":"https://emea.ng.msg.teams.microsoft.com/v1/threads/19%3Ach/members?skip=1"}),
-            json!({"members":[{"id":"other"}]}),
+            json!({"members":[{"id":"8:orgid:self"}],"nextLink":"https://emea.ng.msg.teams.microsoft.com/v1/threads/19%3Ach/members?skip=1"}),
+            json!({"members":[{"id":"8:orgid:other"}]}),
         ]);
         let listing = ChatListing::with_transport(&transport, "emea");
         let members = listing.channel_members("19:ch").await.unwrap();
-        assert_eq!(members, [json!({"id":"self"}), json!({"id":"other"})]);
+        assert_eq!(
+            members,
+            [json!({"id":"8:orgid:self"}), json!({"id":"8:orgid:other"})]
+        );
         let urls = transport.requests.lock().unwrap();
         assert_eq!(
             urls[1],
@@ -434,7 +443,7 @@ mod tests {
     #[tokio::test]
     async fn channel_roster_rejects_links_to_another_thread_instead_of_returning_partial_results() {
         let transport = canned(vec![
-            json!({"members":[{"id":"self"}],"nextLink":"https://emea.ng.msg.teams.microsoft.com/v1/threads/other/members?skip=1"}),
+            json!({"members":[{"id":"8:orgid:self"}],"nextLink":"https://emea.ng.msg.teams.microsoft.com/v1/threads/other/members?skip=1"}),
         ]);
         let listing = ChatListing::with_transport(&transport, "emea");
         assert!(listing.channel_members("private").await.is_err());

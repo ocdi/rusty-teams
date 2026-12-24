@@ -18,10 +18,10 @@ pub(super) struct Live {
     pub(super) callbacks: Option<mpsc::UnboundedReceiver<TrouterCallback>>,
     pub(super) route_id: Option<String>,
     pub(super) call_legs: Vec<String>,
-    pub(super) meeting_parked: bool,
     pub(super) skip_leave: bool,
     pub(super) cancel_leave: bool,
     pub(super) video_tasks: Vec<JoinHandle<()>>,
+    pub(super) record_tasks: Vec<JoinHandle<()>>,
     pub(super) video_counters: Arc<VideoCounters>,
 }
 
@@ -29,7 +29,7 @@ pub(super) async fn stop_local_publish(
     local_video: &mut LocalVideo,
     remote: &RemoteCall,
     media_links: &BTreeMap<String, String>,
-    request_id: &mut u32,
+    requests: &mut DescriptionRequests,
     control: &CallControl,
     timeline: &Timeline,
 ) {
@@ -65,16 +65,20 @@ pub(super) async fn stop_local_publish(
     if descriptions.is_empty() {
         return;
     }
-    *request_id += 1;
-    let id = *request_id;
+    requests.reset_leg();
+    let id = requests.next_id();
     match remote
         .signaling
         .update_media_descriptions(&url, &descriptions, id)
         .await
     {
-        Ok(()) => timeline.record(
+        Ok(DescriptionsAnswer::Accepted) => timeline.record(
             "updateMediaDescriptions",
             format!("publish off before leave, request {id}"),
+        ),
+        Ok(DescriptionsAnswer::EscalationInProgress) => timeline.record(
+            "updateMediaDescriptions failed",
+            format!("publish off before leave, request {id}: 491 escalation in progress"),
         ),
         Err(error) => timeline.record(
             "updateMediaDescriptions failed",
@@ -92,10 +96,6 @@ pub(super) async fn tear_down(
 ) {
     if crate::noise_stage::overloaded() {
         timeline.record("noise suppression", "DeepFilterNet too slow, WebRTC only");
-    }
-    // The active meeting owns the process-wide capture hook.
-    if !live.meeting_parked {
-        crate::noise_stage::clear();
     }
     // Stop keep-alive / broker first so Teams does not see us as still present.
     live.broker_running.store(false, Ordering::SeqCst);
@@ -148,6 +148,9 @@ pub(super) async fn tear_down(
         peer.close();
     }
     for task in live.video_tasks.drain(..) {
+        task.abort();
+    }
+    for task in live.record_tasks.drain(..) {
         task.abort();
     }
     if let Some(route_id) = &live.route_id {

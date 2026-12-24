@@ -10,11 +10,13 @@ const MEETING_PROPERTY: &str = "meeting";
 const ACTIVE_STATUS: &str = "Active";
 const MILLISECOND_EPOCH_FLOOR: i64 = 1_000_000_000_000;
 
+pub use crate::call::prejoin::{Attendance as LiveAttendance, Attendee as LiveAttendee};
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LiveMeeting {
     pub subject: Option<String>,
     pub started_at: Option<i64>,
-    pub attendance: crate::call::prejoin::Attendance,
+    pub attendance: LiveAttendance,
     pub thread_id: String,
     pub message_id: Option<String>,
     pub conversation_url: Option<String>,
@@ -149,8 +151,7 @@ pub fn live_meeting(thread_id: &str, properties: &Value, now_unix: i64) -> Optio
         .next()
 }
 
-fn live_attendance(state: &Value) -> crate::call::prejoin::Attendance {
-    use crate::call::prejoin::{Attendance, Attendee};
+fn live_attendance(state: &Value) -> LiveAttendance {
     let participants = state["participants"].as_array();
     let people = participants
         .into_iter()
@@ -159,7 +160,7 @@ fn live_attendance(state: &Value) -> crate::call::prejoin::Attendance {
             let name = property_text(person, "displayName")?;
             let user_id = property_text(person, "mri")
                 .and_then(|mri| mri.strip_prefix("8:orgid:").map(str::to_owned));
-            Some(Attendee { name, user_id })
+            Some(LiveAttendee { name, user_id })
         })
         .take(2)
         .collect();
@@ -167,11 +168,13 @@ fn live_attendance(state: &Value) -> crate::call::prejoin::Attendance {
         .as_u64()
         .and_then(|n| usize::try_from(n).ok())
         .unwrap_or_else(|| participants.map_or(0, Vec::len));
-    Attendance { people, count }
+    LiveAttendance { people, count }
 }
 
 pub async fn fetch_live_meeting(session: &Session, thread_id: &str) -> Result<Option<LiveMeeting>> {
-    let url = chatsvc::conversations::thread_url(CHATSVC_REGION, thread_id);
+    let url = chatsvc::endpoints::resolve(session).await.rewrite_url(
+        &chatsvc::conversations::thread_url(CHATSVC_REGION, thread_id),
+    );
     let response = session.send(Request::get(url), &ic3_scope()).await?;
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)

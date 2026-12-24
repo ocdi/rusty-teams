@@ -4,41 +4,56 @@
 )]
 
 mod account_session;
-mod active_appearance;
-mod active_locale;
-mod agent_direct;
-pub mod agents;
 #[cfg(target_os = "macos")]
 mod app_menu;
-pub mod call;
+#[cfg(test)]
+mod crate_layers;
 mod http_identity;
-mod i18n;
-mod inline_video;
+#[cfg(test)]
+mod keyboard_layout_tests;
 #[cfg(test)]
 mod layout_guard;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_browser;
-#[cfg(target_os = "linux")]
-mod linux_install;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod linux_park;
-mod linux_update;
 mod loaded_orgs;
 #[cfg(any(target_os = "macos", test))]
 mod mac_terminate;
-mod main_window;
-mod mermaid;
-pub mod notify;
 mod quit;
-mod reopen_view;
-mod settings;
 mod sign_out;
-mod video_player;
 mod views;
-mod window_corners;
 mod window_placement;
 
-pub use state::*;
+pub use app_agents::agents;
+use app_agents_state::{activity_center, agent_api};
+use app_base::{autostart, crash_log, diagnostics, frame_log, updater, user_activity};
+#[cfg(test)]
+use app_base::{downloads, format};
+pub use app_call::call;
+use app_conversation::{agent_direct, inline_video};
+use app_desktop::single_instance;
+pub use app_notify::notify;
+#[cfg(target_os = "linux")]
+use app_settings::linux_install;
+use app_settings::{linux_update, quit_confirm, reopen_view, settings};
+use app_sidebar::chat_filter;
+#[cfg(test)]
+use app_ui_kit::render;
+use app_ui_kit::{appearance, theme, window_corners, zoom};
+use app_viewers::{mermaid, video_player};
+use app_widgets::{
+    active_appearance, active_locale, i18n, keyboard_layout, main_window, nav_history,
+};
+#[cfg(windows)]
+use state::webview_sign_in;
+use state::{
+    app_state, backend, browser_control, browser_sign_in, caldav_credentials, chat_list_width,
+    connection_banner, data, demo, external_browser, manage_team, notice, org_actions,
+    settings_section, sidebar_model,
+};
+#[cfg(test)]
+use state::{channel_files, chat_settings_actions, demo_profiles};
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -49,10 +64,10 @@ use store::Store;
 
 use crate::app_state::AppState;
 use crate::call::remote_command::{
-    ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, RemoteCommand, UNMUTE_FLAG,
+    ADMIT_ALL_FLAG, CALL_FLAG, HANG_UP_FLAG, JOIN_FLAG, RemoteCommand, TOGGLE_MUTE_FLAG,
+    UNMUTE_FLAG,
 };
 use account_session::AccountSession;
-pub use app_base::updater;
 use views::shell::{OpenTarget, Startup, bind_keys};
 
 const LINUX_APP_ID: &str = "rusty-teams";
@@ -83,6 +98,7 @@ struct Arguments {
     autostart: bool,
     demo_sync: Option<Duration>,
     remote_command: Option<RemoteCommand>,
+    open_link: Option<String>,
 }
 
 fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments, String> {
@@ -126,6 +142,7 @@ fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments,
             HANG_UP_FLAG => arguments.remote_command = Some(RemoteCommand::HangUp),
             ADMIT_ALL_FLAG => arguments.remote_command = Some(RemoteCommand::AdmitAll),
             UNMUTE_FLAG => arguments.remote_command = Some(RemoteCommand::Unmute),
+            TOGGLE_MUTE_FLAG => arguments.remote_command = Some(RemoteCommand::ToggleMute),
             CALL_FLAG => {
                 arguments.remote_command =
                     input.next().and_then(|text| RemoteCommand::decode(&text))
@@ -144,11 +161,18 @@ fn parse_arguments(input: impl IntoIterator<Item = String>) -> Result<Arguments,
             app_base::orgs::REFUSED_ORG_FLAG => {
                 input.next();
             }
+            // Opened through the remote command: on a cold start `claim` queues it for this process too.
+            app_base::orgs::OPEN_LINK_FLAG => arguments.open_link = input.next(),
             "--open-channel" => {
                 arguments.open_target = input
                     .next()
                     .and_then(|value| value.parse().ok())
                     .map(OpenTarget::Channel)
+            }
+            // A meeting link as the argument opens like one macOS hands over: a handler on other
+            // systems, or the app relaunching itself with a link that waits for calls.
+            link if teams_core::opened_meeting_link(link).is_some() => {
+                arguments.open_link = Some(link.to_owned())
             }
             _ => return Err(format!("unknown argument {flag:?}")),
         }
@@ -214,6 +238,15 @@ fn main() {
         eprintln!("{error}");
         std::process::exit(2);
     }
+    if arguments.remote_command == Some(RemoteCommand::ToggleMute) {
+        if !arguments.demo && arguments.database.is_none() {
+            single_instance::forward_in_background(
+                &store::account::process().scoped(SINGLE_INSTANCE_NAME),
+                &RemoteCommand::ToggleMute.encode(),
+            );
+        }
+        return;
+    }
     let folder_move = (!arguments.demo
         && arguments.database.is_none()
         && std::env::var_os(updater::RELAUNCH_ENV).is_none()
@@ -261,10 +294,17 @@ fn main() {
             updater::wait_for_previous_exit(value);
         }
         let relaunched = relaunch_value.is_some();
+        // A running instance opens the link itself; this process then only forwards it and exits.
         let command = arguments
             .remote_command
             .as_ref()
             .map(RemoteCommand::encode)
+            .or_else(|| {
+                arguments
+                    .open_link
+                    .clone()
+                    .map(|link| RemoteCommand::OpenLink(link).encode())
+            })
             .unwrap_or_default();
         if single_instance::claim(
             &store::account::process().scoped(SINGLE_INSTANCE_NAME),
@@ -275,6 +315,13 @@ fn main() {
             return;
         }
         sign_out_notice = sign_out::finish_pending(&account);
+        // A browser of its own cannot sign in with the email the change is for.
+        if sign_out_notice.is_none() && arguments.endpoint.is_none() {
+            sign_out_notice = sign_out::finish_account_change(&account);
+        }
+    } else if let Some(link) = &arguments.open_link {
+        // Demo and test databases skip the single-instance claim, which would queue the link.
+        single_instance::queue_command(&RemoteCommand::OpenLink(link.clone()).encode());
     }
     if !arguments.demo {
         views::image_viewer::remove_opened_pictures(&account, arguments.database.as_deref());
@@ -338,12 +385,21 @@ fn main() {
         cx.spawn(async |cx| cx.update(main_window::show)).detach();
     });
 
+    // A Teams link opened from another app (an `msteams:` link from Outlook or the Teams web
+    // launcher) reaches the running app here, also on the launch it caused. It runs like a
+    // forwarded command once the app is ready for it.
+    application.on_open_urls(|urls| {
+        for url in urls {
+            single_instance::deliver(&RemoteCommand::OpenLink(url).encode());
+        }
+    });
+
     // The Dock menu's Quit, a `quit` Apple Event and log out ask or hang up like Cmd+Q.
     #[cfg(target_os = "macos")]
     mac_terminate::install();
 
     application
-        .with_assets(app_base::assets::AppAssets)
+        .with_assets(app_ui_kit::assets::AppAssets)
         .run(move |cx| {
             gpui_kit::init(cx);
             #[cfg(target_os = "macos")]
@@ -369,6 +425,7 @@ fn main() {
             .detach();
             theme::load_fonts(cx);
             active_appearance::install(&store, cx);
+            active_appearance::watch_theme_files(cx);
             #[cfg(target_os = "linux")]
             if !mode.demo {
                 active_appearance::show_app_icon_on_desktop(cx);
@@ -386,6 +443,7 @@ fn main() {
             #[cfg(target_os = "macos")]
             app_menu::bind_keys(cx);
             bind_keys(cx);
+            keyboard_layout::follow_layout_changes(cx);
             let mut events = None;
             let guests = session.guests();
             let state = cx.new(|_| {
@@ -399,6 +457,9 @@ fn main() {
                     state.raise_notice(app_base::ui_locale::tr(key), None, cx)
                 });
             }
+            cx.set_global(views::app_hooks::UserActive(user_activity::track(
+                user_input.clone(),
+            )));
             views::shell::install_globals(&state, user_input, cx);
             #[cfg(target_os = "macos")]
             mac_terminate::attach(&state, cx);
@@ -510,6 +571,13 @@ mod tests {
     }
 
     #[test]
+    fn toggle_mute_targets_the_selected_account() {
+        let arguments = parse(&["--account=work", "--toggle-mute"]).unwrap();
+        assert_eq!(arguments.account.as_deref(), Some("work"));
+        assert_eq!(arguments.remote_command, Some(RemoteCommand::ToggleMute));
+    }
+
+    #[test]
     fn unknown_arguments_are_rejected() {
         for (input, rejected) in [
             (["--acount", "work"].as_slice(), "--acount"),
@@ -525,6 +593,12 @@ mod tests {
                 "{input:?}"
             );
         }
+    }
+
+    #[test]
+    fn a_meeting_link_as_the_argument_opens_it() {
+        let link = "msteams:/l/meetup-join/19%3ameeting_a%40thread.v2/0?context=%7b%22Tid%22%3a%22t%22%2c%22Oid%22%3a%22o%22%7d";
+        assert_eq!(parse(&[link]).unwrap().open_link.as_deref(), Some(link));
     }
 
     #[test]

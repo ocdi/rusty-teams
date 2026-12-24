@@ -5,9 +5,10 @@ use chatsvc::TrouterCallback;
 use serde_json::Value;
 use tokio::sync::{mpsc, watch};
 
-use super::teardown::poll_broker;
+use super::recovery::Recovery;
+use super::teardown::{RemoteCall, poll_broker};
 use crate::CallEngine;
-use crate::roster::{Member, Roster};
+use crate::roster::{Member, Roster, snapshot_is_partial};
 use crate::signaling::{LeaveReason, MeetingTarget, Signaling};
 use crate::timeline::Timeline;
 use crate::trouter_events::{CallEvent, classify, decode_body};
@@ -37,13 +38,12 @@ impl PreviewRoster {
     fn update(&mut self, body: &Value, snapshot: bool, own_mri: &str) -> Option<Attendance> {
         let sequence = body["sequenceNumber"].as_u64();
         let snapshot = snapshot || body["type"] == "MultiPartyEndpoint";
-        // A snapshot covers everyone. A newer delta, however, may concern
-        // someone else: let Roster check member versions and departures.
         // An empty snapshot clears the list; an empty delta names no changes.
         let has_list = body["participants"]
             .as_object()
             .is_some_and(|people| snapshot || !people.is_empty());
-        let full_snapshot = snapshot && has_list;
+        let has_snapshot = snapshot && has_list;
+        let full_snapshot = has_snapshot && !snapshot_is_partial(body);
         // A full list can complete a count received at the same sequence.
         let stale_count = sequence
             .zip(self.count_sequence)
@@ -55,16 +55,19 @@ impl PreviewRoster {
         {
             return None;
         }
-        if full_snapshot {
+        if has_snapshot {
             // A sequenced snapshot can retain newer members from queued deltas.
-            if sequence.is_none() {
+            if full_snapshot && sequence.is_none() {
                 self.roster = Roster::default();
             }
             self.roster.apply_preview_snapshot(body);
-            self.snapshot_sequence = sequence.or(self.snapshot_sequence);
-            // A delayed full list can fill gaps between member deltas, but
-            // cannot replace a newer headcount that had no complete list.
-            self.complete = !stale_count || self.complete;
+            // A partial answer leaves queued names for omitted people valid.
+            // Roster checks versions and departures for everyone it listed.
+            if full_snapshot {
+                self.snapshot_sequence = sequence.or(self.snapshot_sequence);
+                // A delayed full list cannot replace a newer headcount.
+                self.complete = !stale_count || self.complete;
+            }
         } else if !self.roster.apply(body) && stale_count {
             return None;
         }
@@ -95,7 +98,7 @@ impl PreviewRoster {
             } else if total < known && !has_list {
                 // We can't tell whose names to show. Keep known exclusions
                 // for subsequent totals and arrivals after this count.
-                self.roster.retain_preview_members(|member| {
+                self.roster.retain_preview_members(sequence, |member| {
                     arrived_later(member) || (total > 0 && member.joined && excluded_member(member))
                 });
                 self.complete = false;
@@ -163,8 +166,8 @@ impl PreviewRoster {
     }
 
     async fn follow(
-        mut self,
-        mut callbacks: mpsc::UnboundedReceiver<TrouterCallback>,
+        &mut self,
+        callbacks: &mut mpsc::UnboundedReceiver<TrouterCallback>,
         own_mri: &str,
         updates: &watch::Sender<Arc<Attendance>>,
     ) {
@@ -207,15 +210,18 @@ impl CallEngine {
         }
         // A preview POST may finish after Join now. Keep it and the broker
         // long poll off the live call's page-fetch queues, including on leave.
-        let signaling = Arc::new(Signaling::new(
+        let signaling = Arc::new(Signaling::with_epconv(
             inner.session.with_independent_page_queue(),
             inner.poll_session.with_independent_page_queue(),
             inner.config.routing.clone(),
             Timeline::new(false),
+            inner.conversation_service_url.clone(),
         ));
         let from = inner.participant(&uuid::Uuid::new_v4().to_string());
+        // Subscribe before reading the address: it may change during the POST.
+        let mut endpoints = inner.callback_changes();
         let links = inner.callback_links();
-        let callbacks = inner.register_route(&links);
+        let mut callbacks = inner.register_route(&links);
         // Teams subscribes to the conversation that already owns the meeting.
         // The cached address can expire between opening the chat and clicking Join.
         let subscription = match live_url {
@@ -249,11 +255,48 @@ impl CallEngine {
         } else {
             report("subscribed, waiting for roster");
         }
-        tokio::select! {
-            _ = updates.closed() => {}
-            _ = roster.follow(callbacks, &from.mri, &updates) => {}
-            _ = poll_broker(signaling.clone(), conversation.clone(), Arc::new(AtomicBool::new(true))),
-                if conversation.links.contains_key("subscribe") => {}
+        // Release in-flight refresh and broker requests before sending Cancel.
+        {
+            let broker = poll_broker(
+                signaling.clone(),
+                conversation.clone(),
+                Arc::new(AtomicBool::new(true)),
+            );
+            tokio::pin!(broker);
+            let remote = RemoteCall {
+                signaling: signaling.clone(),
+                conversation: conversation.clone(),
+                participant: from.clone(),
+                threadless: false,
+            };
+            let mut recovery = Recovery::default();
+            loop {
+                tokio::select! {
+                    _ = updates.closed() => break,
+                    _ = roster.follow(&mut callbacks, &from.mri, &updates) => break,
+                    _ = &mut broker, if conversation.links.contains_key("subscribe") => break,
+                    Ok(()) = endpoints.changed() => recovery.reconnect(true),
+                    result = recovery.next() => {
+                        if endpoints.has_changed().unwrap_or(false) {
+                            recovery.reconnect(true);
+                            continue;
+                        }
+                        let Some(mut result) = result else {
+                            // Keep the participant and route. A preview has no media leg.
+                            recovery.start(&remote, &inner.refresh_route(links.call_id()), None);
+                            continue;
+                        };
+                        if result.snapshot.as_ref().is_some_and(|body| roster.roster.stale_snapshot(body)) {
+                            result.snapshot = None;
+                        }
+                        if let Some(snapshot) = recovery.finish(result, &report)
+                            && let Some(attendance) = roster.update(&snapshot, true, &from.mri)
+                        {
+                            updates.send_replace(Arc::new(attendance));
+                        }
+                    }
+                }
+            }
         }
         inner.unregister_route(links.call_id());
         updates.send_replace(Arc::default());
@@ -337,6 +380,56 @@ mod tests {
     }
 
     #[test]
+    fn prejoin_full_roster_at_a_reduced_count_restores_only_listed_people() {
+        let mut roster = PreviewRoster::default();
+        let initial = json!({"sequenceNumber":5, "participants":{
+            "a":{"state":"active"}, "b":{"state":"active"},
+            "c":{"state":"active"}, "d":{"state":"active"}
+        }});
+        roster.update(&initial, true, ME).unwrap();
+        let count = json!({"sequenceNumber":9, "participantCounts":{"totalParticipants":3}});
+        assert!(roster.update(&count, false, ME).unwrap().people.is_empty());
+        let full = json!({"type":"MultiPartyEndpoint","sequenceNumber":9,"participants":{
+            "a":{"state":"active","version":5,"details":{"displayName":"Ana"}},
+            "b":{"state":"active","details":{"displayName":"Bo"}},
+            "c":{"state":"active","details":{"displayName":"Cy"}}
+        }});
+        let restored = roster.update(&full, false, ME).unwrap();
+        assert_eq!(restored.count, 3);
+        assert_eq!(restored.people.len(), 3);
+        let queued = json!({"sequenceNumber":7, "participants":{"a":null,"d":{"state":"active"}}});
+        assert!(roster.update(&queued, false, ME).is_none());
+        let mut next = full.clone();
+        next["sequenceNumber"] = json!(10);
+        next["participants"]["a"]["version"] = json!(6);
+        next["participants"]["a"]["details"]["displayName"] = json!("Ava");
+        let refreshed = roster.update(&next, false, ME).unwrap();
+        assert!(refreshed.people.iter().any(|person| person.name == "Ava"));
+    }
+
+    #[test]
+    fn prejoin_count_drop_rejects_queued_names_until_a_newer_update() {
+        let mut roster = PreviewRoster::default();
+        let list = json!({"sequenceNumber":5, "participants":{
+            "a":{"state":"active"}, "b":{"state":"active"}
+        }});
+        roster.update(&list, true, ME).unwrap();
+        let count = json!({"sequenceNumber":9, "participantCounts":{"totalParticipants":1}});
+        assert!(roster.update(&count, false, ME).unwrap().people.is_empty());
+        for seq in [7, 9, 10] {
+            let delta = json!({"sequenceNumber":seq, "participants":{
+                "a":{"state":"active","details":{"displayName":"Ana"}}
+            }});
+            let result = roster.update(&delta, false, ME);
+            if seq <= 9 {
+                assert!(result.is_none(), "queued sequence {seq}");
+            } else {
+                assert_eq!(result.unwrap().people[0].name, "Ana");
+            }
+        }
+    }
+
+    #[test]
     fn count_decrease_clears_names_but_keeps_exclusions_and_member_versions() {
         let mut roster = PreviewRoster::default();
         let list = json!({"sequenceNumber":5, "participants":{
@@ -392,7 +485,7 @@ mod tests {
         let before = roster.update(&answer["roster"], true, ME).unwrap();
         assert_eq!(before.count, 4);
         let (updates, attendance) = watch::channel(Arc::new(before));
-        let (send, callbacks) = mpsc::unbounded_channel();
+        let (send, mut callbacks) = mpsc::unbounded_channel();
         let notify = |event, body: Value| {
             send.send(TrouterCallback {
                 request_id: 1,
@@ -415,7 +508,7 @@ mod tests {
             json!({"sequenceNumber":11, "participants":{"8:orgid:a":null}}),
         );
         drop(send);
-        roster.follow(callbacks, ME, &updates).await;
+        roster.follow(&mut callbacks, ME, &updates).await;
         assert_eq!(attendance.borrow().count, 5);
         assert!(
             attendance
@@ -514,6 +607,33 @@ mod tests {
         assert_eq!(roster.update(&latest, false, ME).unwrap().count, 2);
         assert_eq!(roster.update(&delayed, true, ME).unwrap().count, 3);
         assert!(roster.update(&first, true, ME).is_none());
+    }
+
+    #[test]
+    fn a_partial_answer_allows_queued_names_only_for_people_it_omitted() {
+        let mut roster = PreviewRoster::default();
+        let answer = json!({"sequenceNumber":9, "participantCounts":{"totalParticipants":3},
+            "participants":{"8:orgid:me":{"state":"active"}, "gone":{"state":"inactive"}}});
+        let initial = roster.update(&answer, true, ME).unwrap();
+        assert_eq!(initial.count, 2);
+        assert!(initial.people.is_empty());
+
+        let queued = json!({"sequenceNumber":7, "participantCounts":{"totalParticipants":5},
+        "participants":{
+            "gone":{"state":"active","details":{"displayName":"Gone"}},
+            "a":{"state":"active","details":{"displayName":"Ana"}}
+        }});
+        let attendance = roster.update(&queued, false, ME).unwrap();
+        assert_eq!(attendance.count, 2);
+        assert_eq!(attendance.people.len(), 1);
+        assert_eq!(attendance.people[0].name, "Ana");
+
+        let full = json!({"type":"MultiPartyEndpoint","sequenceNumber":9,"participants":{}});
+        assert_eq!(
+            roster.update(&full, false, ME).unwrap(),
+            Attendance::default()
+        );
+        assert!(roster.update(&queued, false, ME).is_none());
     }
 
     #[test]

@@ -442,7 +442,7 @@ pub(super) fn settle_microphone(
 
 /// Brings the sent audio in line with mute and hold, and says whether it is silent. Commands that
 /// still wait and a hold the other side has not answered yet count too.
-fn silence_sent_audio(s: &DriveState, live: &Live, control: &mut CallControl) -> bool {
+pub(super) fn silence_sent_audio(s: &DriveState, live: &Live, control: &mut CallControl) -> bool {
     let silent = s.muted || s.local_hold || s.hold_asked() || control.silence_waits(s.muted);
     silence_for_hold(
         silent,
@@ -450,6 +450,9 @@ fn silence_sent_audio(s: &DriveState, live: &Live, control: &mut CallControl) ->
         live.audio.as_ref(),
         s.software_audio.as_ref(),
     );
+    if !s.is_meeting {
+        hold_computer_sound(s.direct_hold(control), s.software_audio.as_ref());
+    }
     silent
 }
 
@@ -474,7 +477,7 @@ fn go_live(
     s: &mut DriveState,
     options: &CallOptions,
     live: &Live,
-    control: &CallControl,
+    control: &mut CallControl,
     timeline: &Timeline,
 ) -> bool {
     use libwebrtc::peer_connection_factory::native::PeerConnectionFactoryExt;
@@ -489,18 +492,19 @@ fn go_live(
         return devices::select_input(&s.factory, &s.input) && s.factory.recording_is_initialized();
     }
     // Music mode. When our capture fails, this falls back to the device track by itself.
+    let on_hold = s.direct_hold(control);
     sync_software_audio(
         &s.factory,
         options,
         &s.input,
         true,
+        on_hold,
         s.remote_audio.clone(),
         &s.current.peer,
         &s.track,
         software,
         false,
         &mut s.software_audio,
-        s.mic_settings,
         control,
         timeline,
     );
