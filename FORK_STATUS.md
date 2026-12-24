@@ -1,6 +1,6 @@
 # Rusty Teams fork status
 
-**2026-12-23 · 1 open upstream PR.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `c509c600`](https://github.com/danieldaeschle/rusty-teams/commit/c509c600).
+**2026-12-24 · 1 open upstream PR.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) includes the local fixes below and [upstream through `ef1bf699`](https://github.com/danieldaeschle/rusty-teams/commit/ef1bf699).
 
 Use `main` to run the combined client. Use the linked **isolated branch** to test or update one upstream PR. Its commit IDs can differ from `main` because fixes are integrated separately. [Live upstream PR list](https://github.com/danieldaeschle/rusty-teams/pulls?q=is%3Apr+author%3Aocdi).
 
@@ -8,7 +8,9 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 | Upstream PR | Isolated branch and head revision | What the fork includes |
 | --- | --- | --- |
-| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `0cb768d4` | Show attendance before joining, including delayed names omitted from partial rosters. Default to muted with three or more others, respect explicit choices, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
+| [#645 **Open**](https://github.com/danieldaeschle/rusty-teams/pull/645) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `b6529613` | Show attendance before joining, including delayed names omitted from partial rosters. Default to muted with three or more others, respect explicit choices on prepared joins, handle delayed counts and clean up the preview before switching meetings. [Design](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) |
+
+On Ubuntu 26.10, 464 focused PR tests and 920 fork tests passed on 0.12.0. The fork demo showed the attendee list and muted microphone with 11 others present. The Windows test branch includes separate, experimental caption diagnostics.
 
 **Local screen-share simulation:** Run `cargo t screen_loopback -- --ignored` manually. [Two local WebRTC peers](crates/calling/src/call/tests/screen_loopback.rs) send H.264 frames through a simulated direct-to-mixer transition, Hold, Resume and a presenter change. The test checks decoded pixels at `VideoHub`. The mixer signaling and roster are synthetic; live Teams behavior and window rendering still need verification.
 

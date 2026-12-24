@@ -63,6 +63,7 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0046](0046-capture-hook-runs-gain-and-noise-suppression.md) | The capture hook runs gain control and noise suppression |
 | [0047](0047-meeting-media-recovery.md) | Recover meeting media within the existing call |
 | [0048](0048-switching-meetings.md) | Wait for local media hold before switching meetings |
+| [0072](0072-editing-a-meeting-sends-only-the-changes.md) | Editing a meeting sends only the changes |
 | [0050](0050-firefox-profile-exempts-teams-from-tracking-protection.md) | The Firefox profile exempts the Teams sites from tracking protection |
 | [0051](0051-downloads-dialog-and-history.md) | Downloads dialog and saved-file history |
 | [0052](0052-linux-ui-font-follows-the-desktop.md) | The Linux UI font follows the desktop |
@@ -76,6 +77,21 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0060](0060-calendar-days-across-a-daylight-saving-switch.md) | Calendar days across a daylight saving switch |
 | [0061](0061-room-suggestions-for-a-new-meeting.md) | Which rooms a new meeting suggests, and how all of them are listed |
 | [0062](0062-partial-meeting-join-answer.md) | A meeting join answer that lists only the joiner is partial |
+| [0063](0063-search-shows-local-results-first.md) | Search shows local results first, then takes Teams' order |
+| [0065](0065-windows-call-follows-the-headset-mute-button.md) | On Windows a call follows the mute button of a USB headset |
+| [0066](0066-away-after-is-a-local-choice.md) | The time before Away is a local choice, Never included |
+| [0070](0070-merged-view-of-peoples-calendars.md) | People's calendars can share one grid |
+| [0071](0071-mcp-file-attachments.md) | MCP drafts keep a snapshot of each attached file |
+| [0075](0075-a-turned-off-everyone-stays-quiet.md) | An @everyone whose setting is Off stays quiet |
+| [0076](0076-turn-off-all-notifications.md) | A switch to turn off all notifications |
+| [0077](0077-prepare-the-meeting-join-in-the-preview.md) | Prepare the meeting join in the preview, connect media with the click |
+| [0078](0078-windows-converts-call-audio-for-other-output-formats.md) | Windows converts the call audio for output formats WebRTC does not open |
+| [0079](0079-gpu-compositor-recovery.md) | GPU camera compositor recovery, overlap serialization and observability |
+| [0081](0081-new-meeting-options.md) | What the new meeting form sends when an option is left alone |
+| [0082](0082-nightly-update-channel.md) | Nightly update channel follows the running build and never downgrades |
+| [0083](0083-mcp-calendar-details-permission.md) | MCP calendar details have their own permission |
+| [0084](0084-notifications-inside-the-app-window.md) | Notifications inside the app window |
+| [0085](0085-one-end-for-every-screen-share.md) | Every screen share ends the same way |
 | [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
 | [ocdi-0002](ocdi-0002-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
 | [ocdi-0003](ocdi-0003-meeting-media-recovery.md) | Recover meeting media within the existing call |

@@ -62,11 +62,12 @@ pub fn active_mention(
 pub(super) fn candidate_subtitle(candidate: &MentionCandidate) -> String {
     match candidate {
         MentionCandidate::Person(person) => {
-            let detail = person
-                .job_title
-                .clone()
-                .filter(|title| !title.trim().is_empty())
-                .or_else(|| person.mail.clone())
+            // Teams shows the address; it tells people with the same name apart.
+            let detail = [&person.mail, &person.job_title]
+                .into_iter()
+                .flatten()
+                .find(|text| !text.trim().is_empty())
+                .cloned()
                 .unwrap_or_default();
             if !candidate.is_not_in_chat() {
                 return detail;
@@ -678,7 +679,7 @@ impl Composer {
                             .child(
                                 div()
                                     .truncate()
-                                    .text_size(px(13.5))
+                                    .text_size(theme::text_label())
                                     .when(
                                         matches!(
                                             popup.candidates.get(index),
@@ -693,7 +694,7 @@ impl Composer {
                                 column.child(
                                     div()
                                         .truncate()
-                                        .text_size(px(12.))
+                                        .text_size(theme::text_small())
                                         .text_color(theme::text_muted())
                                         .child(subtitle),
                                 )
