@@ -75,7 +75,6 @@ impl TranscriptEntry {
         if self.is_final != Some(false)
             || self.id_source == CaptionIdSource::Utterance
             || self.user_id.is_empty()
-            || (self.text == next.text && self.id != next.id && next.is_final != Some(true))
             || next.updated.saturating_duration_since(self.updated) >= crate::model::CAPTION_SHOWN
         {
             return false;
@@ -85,6 +84,28 @@ impl TranscriptEntry {
         }
         if next.id_source == CaptionIdSource::Utterance {
             return false;
+        }
+        let results =
+            self.id_source == CaptionIdSource::Result && next.id_source == CaptionIdSource::Result;
+        if self.text == next.text && self.id != next.id {
+            // A growing phrase can be sent twice under successive result IDs.
+            // A single repeated word is ambiguous.
+            return results
+                && next.is_final == Some(false)
+                && self.text.split_whitespace().nth(1).is_some();
+        }
+        // A partial can run into the next sentence. The final closes only
+        // the first sentence; the following result starts with the remainder.
+        if results
+            && next.is_final == Some(true)
+            && let Some(sentence) = next.text.strip_suffix(['.', '!', '?'])
+            && sentence.chars().any(char::is_alphanumeric)
+            && self
+                .text
+                .strip_prefix(sentence)
+                .is_some_and(|tail| tail.starts_with(char::is_whitespace))
+        {
+            return true;
         }
         next.text.strip_prefix(&self.text).is_some_and(|tail| {
             tail.is_empty()
@@ -226,6 +247,25 @@ mod tests {
         transcript.note(entry("b", "Bo Sample", "The build is green", 9));
         transcript.note(entry("c", "Ana Example", "Great, then we ship", 14));
         transcript
+    }
+
+    #[test]
+    fn caption_shortening_requires_a_complete_sentence_and_result_ids() {
+        let partial = entry("a", "Ana", "Plan ahead now", 1);
+        let mut next = entry("b", "Ana", "Plan.", 2);
+        assert!(!partial.extends_partial(&next));
+        next.is_final = Some(true);
+        for text in ["Plan", "Plan a.", "Plant.", "Plan,"] {
+            next.text = text.into();
+            assert!(!partial.extends_partial(&next));
+        }
+        next.text = "Plan.".into();
+        next.id_source = CaptionIdSource::Utterance;
+        assert!(!partial.extends_partial(&next));
+        let mut repeat = entry("b", "Ana", "Plan ahead now", 2);
+        repeat.is_final = None;
+        assert!(!partial.extends_partial(&repeat));
+        assert!(!entry("a", "Ana", "Plan", 1).extends_partial(&entry("b", "Ana", "Plan", 2)));
     }
 
     #[test]
