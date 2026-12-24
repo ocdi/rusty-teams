@@ -2525,14 +2525,14 @@ mod tests {
     }
 
     #[test]
-    fn caption_final_adds_punctuation_without_repeating_the_partial() {
+    fn caption_final_adds_capitalization_and_punctuation_without_repeating_the_partial() {
         let mut model = meeting_with_me();
         let start = Instant::now();
         model.apply(CallUpdate::State(CallState::Connected { since: start }));
         model.apply(CallUpdate::Captions(CaptionState::On));
         let frames = [
-            r#"{"recognitionResults":[{"userId":"a","id":"1","text":"Yes yes","isFinal":false}]}"#,
-            r#"{"textTracks":[{"userId":"a","id":"2","text":"Yes, yes.","isFinal":true}]}"#,
+            r#"{"recognitionResults":[{"userId":"a","id":"1","text":"hello hello","isFinal":false}]}"#,
+            r#"{"textTracks":[{"userId":"a","id":"2","text":"Hello, hello.","isFinal":true}]}"#,
         ];
         for (i, frame) in frames.iter().enumerate() {
             for entry in calling::captions::parse_caption_message(frame.as_bytes()) {
@@ -2542,12 +2542,12 @@ mod tests {
         let now = start + Duration::from_secs(1);
         let overlay = model.visible_captions(now);
         assert_eq!(overlay.len(), 1);
-        assert_eq!(overlay[0].text, "Yes, yes.");
+        assert_eq!(overlay[0].text, "Hello, hello.");
         let rows = model.transcript.filtered("");
         assert_eq!(rows.len(), 1);
         assert_eq!(rows[0].offset, Duration::ZERO);
         assert_eq!(rows[0].text, overlay[0].text);
-        let mut repeated = caption("3", "Ana", "Yes, yes.", true);
+        let mut repeated = caption("3", "Ana", "Hello, hello.", true);
         repeated.user_id = "a".into();
         model.note_caption(repeated, now);
         assert_eq!(model.transcript.filtered("").len(), 2);

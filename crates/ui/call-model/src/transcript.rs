@@ -5,14 +5,27 @@ use calling::captions::CaptionIdSource;
 
 const RECENT_WINDOW: usize = 16;
 
-// A final result can add sentence punctuation inside a partial line. Keep word
+// A final result can capitalize the first letter and add punctuation. Keep word
 // boundaries, apostrophes, hyphens and punctuation inside numbers significant.
 fn same_caption_words(partial: &str, final_text: &str) -> bool {
     fn words(text: &str) -> impl Iterator<Item = &str> {
         text.split_whitespace()
             .map(|word| word.trim_end_matches([',', '.', '?', '!', ':', ';', '…']))
     }
-    partial.chars().any(char::is_alphanumeric) && words(partial).eq(words(final_text))
+    let mut before = words(partial);
+    let mut after = words(final_text);
+    let (Some(first), Some(final_first)) = (before.next(), after.next()) else {
+        return false;
+    };
+    let mut left = first.chars();
+    let mut right = final_first.chars();
+    let (Some(a), Some(b)) = (left.next(), right.next()) else {
+        return false;
+    };
+    a.to_lowercase().eq(b.to_lowercase())
+        && left.as_str() == right.as_str()
+        && before.eq(after)
+        && partial.chars().any(char::is_alphanumeric)
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -149,6 +162,8 @@ mod tests {
     #[test]
     fn caption_punctuation_preserves_word_boundaries_and_numbers() {
         assert!(same_caption_words("Sì sì", "Sì, sì!"));
+        assert!(same_caption_words("è vero", "È vero."));
+        assert!(!same_caption_words("visit us", "Visit US."));
         assert!(!same_caption_words("we're here", "were here."));
         assert!(!same_caption_words("1,200", "1200"));
         assert!(!same_caption_words("now here", "nowhere."));
