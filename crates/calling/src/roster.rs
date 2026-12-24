@@ -205,6 +205,9 @@ pub struct Roster {
     /// were in the meeting.
     meeting_floor: Option<u64>,
     departed_versions: BTreeMap<String, u64>,
+    // A count drop invalidates names without proving anyone specific left.
+    // A full list at that same sequence can still confirm them.
+    preview_cutoffs: BTreeMap<String, u64>,
     /// Present people a partial answer listed: updates at or below its sequence number are
     /// older than the answer's state for them.
     listed_floors: BTreeMap<String, u64>,
@@ -247,10 +250,15 @@ impl Roster {
         if body["type"] == "MultiPartyEndpoint" {
             return self.apply_snapshot(body);
         }
-        self.apply_update(body, false)
+        self.apply_update(body, false, None)
     }
 
-    fn apply_update(&mut self, body: &Value, infer_active: bool) -> bool {
+    fn apply_update(
+        &mut self,
+        body: &Value,
+        infer_active: bool,
+        full_sequence: Option<u64>,
+    ) -> bool {
         let before = self.members.clone();
         let old_lobby_count = self.lobby_count;
         if let Some(count) = body["participantCounts"]["lobbyParticipants"].as_u64() {
@@ -297,6 +305,13 @@ impl Roster {
                         .filter(|_| departed || state == Some(ACTIVE))
                 })
                 .unwrap_or_default();
+            // Confirmation supersedes the count, but never changes a member's
+            // own version. A later list may advance it by just one.
+            let cutoff = self.preview_cutoffs.get(mri).copied();
+            let confirmed = full_sequence.filter(|seq| cutoff.is_some_and(|floor| *seq >= floor));
+            if confirmed.is_none() && cutoff.is_some_and(|floor| version <= floor) {
+                continue;
+            }
             if self
                 .departed_versions
                 .get(mri)
@@ -307,7 +322,10 @@ impl Roster {
             let known = self.members.iter().position(|member| &member.mri == mri);
             // An omitted participant was absent at the full snapshot, even if a
             // queued delta naming them only arrives after the conversation answer.
-            if known.is_none() && self.absence_floor.is_some_and(|seq| version <= seq) {
+            if known.is_none()
+                && confirmed.is_none()
+                && self.absence_floor.is_some_and(|seq| version <= seq)
+            {
                 continue;
             }
             if known.is_none()
@@ -335,8 +353,12 @@ impl Roster {
                 }
                 continue;
             }
+            self.preview_cutoffs.remove(mri);
             self.departed_versions.remove(mri);
             self.listed_floors.remove(mri);
+            if let Some(sequence) = confirmed {
+                self.listed_floors.insert(mri.clone(), sequence);
+            }
             let member = member_from(
                 mri,
                 participant,
@@ -382,7 +404,7 @@ impl Roster {
             // A delayed delta must not restore a name invalidated by a headcount.
             let floor = member.version.max(sequence.unwrap_or_default());
             if floor > 0 {
-                self.departed_versions.insert(member.mri.clone(), floor);
+                self.preview_cutoffs.insert(member.mri.clone(), floor);
             }
             false
         });
@@ -452,7 +474,10 @@ impl Roster {
         } else {
             self.lift_listed_floors(snapshot)
         };
-        self.apply_update(snapshot, infer_active);
+        let full_sequence = snapshot["sequenceNumber"]
+            .as_u64()
+            .filter(|_| !partial && !waiting);
+        self.apply_update(snapshot, infer_active, full_sequence);
         if partial && !waiting {
             self.floor_listed(snapshot);
             return self.members != before || self.lobby_count != old_lobby_count;
@@ -494,6 +519,7 @@ impl Roster {
             }
             self.snapshot_sequence = Some(self.snapshot_sequence.unwrap_or_default().max(sequence));
             self.absence_floor = Some(self.absence_floor.unwrap_or_default().max(sequence));
+            self.preview_cutoffs.retain(|_, floor| *floor > sequence);
             // Departures below the meeting floor stay covered after admission
             // lowers the absence floor to it.
             if in_meeting {

@@ -380,6 +380,34 @@ mod tests {
     }
 
     #[test]
+    fn prejoin_full_roster_at_a_reduced_count_restores_only_listed_people() {
+        let mut roster = PreviewRoster::default();
+        let initial = json!({"sequenceNumber":5, "participants":{
+            "a":{"state":"active"}, "b":{"state":"active"},
+            "c":{"state":"active"}, "d":{"state":"active"}
+        }});
+        roster.update(&initial, true, ME).unwrap();
+        let count = json!({"sequenceNumber":9, "participantCounts":{"totalParticipants":3}});
+        assert!(roster.update(&count, false, ME).unwrap().people.is_empty());
+        let full = json!({"type":"MultiPartyEndpoint","sequenceNumber":9,"participants":{
+            "a":{"state":"active","version":5,"details":{"displayName":"Ana"}},
+            "b":{"state":"active","details":{"displayName":"Bo"}},
+            "c":{"state":"active","details":{"displayName":"Cy"}}
+        }});
+        let restored = roster.update(&full, false, ME).unwrap();
+        assert_eq!(restored.count, 3);
+        assert_eq!(restored.people.len(), 3);
+        let queued = json!({"sequenceNumber":7, "participants":{"a":null,"d":{"state":"active"}}});
+        assert!(roster.update(&queued, false, ME).is_none());
+        let mut next = full.clone();
+        next["sequenceNumber"] = json!(10);
+        next["participants"]["a"]["version"] = json!(6);
+        next["participants"]["a"]["details"]["displayName"] = json!("Ava");
+        let refreshed = roster.update(&next, false, ME).unwrap();
+        assert!(refreshed.people.iter().any(|person| person.name == "Ava"));
+    }
+
+    #[test]
     fn prejoin_count_drop_rejects_queued_names_until_a_newer_update() {
         let mut roster = PreviewRoster::default();
         let list = json!({"sequenceNumber":5, "participants":{
