@@ -24,6 +24,12 @@ before reading the file. Ctrl+C stops the viewer. Quit the app to stop tracing.
 The trace covers the entire process. It stops at 2 MiB and can drop events if
 the writer falls behind or the process exits.
 
+Opening a meeting preview also records `prejoin_status` (subscription stage
+and whether a live URL was available), `prejoin_roster` (endpoint and attendee
+counts) and `prejoin_display` (attendee count and number of available names).
+No captions or meeting join are needed to collect these events. A missing
+service count appears as `null`, distinct from a reported zero.
+
 `frame` counts the two caption arrays. `item` shows the source, field types,
 labels, finality and whether the parser emitted, skipped or deduplicated it.
 `decision` shows the transcript row and action. `previous` refers to the most

@@ -162,6 +162,7 @@ impl PreviewRoster {
         if attendance.people.len() > attendance.count {
             attendance.people.clear();
         }
+        crate::captions::trace::prejoin_roster(body, snapshot, &attendance);
         Some(attendance)
     }
 
@@ -377,6 +378,26 @@ mod tests {
         assert_eq!(attendance.count, 1);
         assert_eq!(attendance.people.len(), 1);
         assert_eq!(attendance.people[0].name, "Bo");
+    }
+
+    #[test]
+    fn prejoin_one_unnamed_visitor_counts_only_after_admission() {
+        let mut roster = PreviewRoster::default();
+        let mut list = json!({"type":"MultiPartyEndpoint","sequenceNumber":1,"participants":{
+            "8:teamsvisitor:demo":{"endpoints":{"ep":{"lobby":{}}}}
+        }});
+        assert_eq!(roster.update(&list, true, ME).unwrap().count, 0);
+        list["sequenceNumber"] = json!(2);
+        list["participants"]["8:teamsvisitor:demo"]["endpoints"]["ep"] = json!({"call":{}});
+        let admitted = roster.update(&list, true, ME).unwrap();
+        assert_eq!(admitted.count, 1);
+        assert!(admitted.people.is_empty());
+        list["sequenceNumber"] = json!(3);
+        list["participants"]["8:teamsvisitor:demo"]["details"] =
+            json!({"displayName":"Demo visitor"});
+        let named = roster.update(&list, true, ME).unwrap();
+        assert_eq!(named.count, 1);
+        assert_eq!(named.people[0].name, "Demo visitor");
     }
 
     #[test]

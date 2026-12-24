@@ -89,6 +89,63 @@ pub fn enabled() -> bool {
     WRITER.is_some()
 }
 
+pub fn prejoin_status(status: &'static str, live_url: bool) {
+    if let Some(writer) = WRITER.as_ref() {
+        writer.emit(json!({"event":"prejoin_status", "status":status, "live_url":live_url}));
+    }
+}
+
+pub fn prejoin_display(count: usize, names: usize) {
+    if let Some(writer) = WRITER.as_ref() {
+        writer.emit(json!({"event":"prejoin_display", "count":count, "names":names}));
+    }
+}
+
+pub(crate) fn prejoin_roster(
+    body: &Value,
+    snapshot: bool,
+    attendance: &crate::call::prejoin::Attendance,
+) {
+    if let Some(writer) = WRITER.as_ref() {
+        writer.emit(roster_metadata(
+            body,
+            snapshot,
+            attendance.count,
+            attendance.people.len(),
+        ));
+    }
+}
+
+fn roster_metadata(body: &Value, snapshot: bool, count: usize, names: usize) -> Value {
+    let counts = &body["participantCounts"];
+    let listed = body["participants"].as_object();
+    let mut calls = 0;
+    let mut waiting = 0;
+    let mut preheated = 0;
+    for person in listed.into_iter().flat_map(|people| people.values()) {
+        for ep in person["endpoints"]
+            .as_object()
+            .into_iter()
+            .flat_map(|eps| eps.values())
+        {
+            if ep["call"].is_object() {
+                if ep["endpointState"]["endpointProperties"]["preheatProperties"] == 1 {
+                    preheated += 1;
+                } else {
+                    calls += 1;
+                }
+            } else if ep.get("lobby").is_some() {
+                waiting += 1;
+            }
+        }
+    }
+    json!({"event":"prejoin_roster", "snapshot":snapshot,
+        "listed":listed.map(|people| people.len()), "call_endpoints":calls,
+        "lobby_endpoints":waiting, "preheated_endpoints":preheated,
+        "total":counts["totalParticipants"].as_u64(), "lobby":counts["lobbyParticipants"].as_u64(),
+        "preheated":counts["preheatedParticipants"].as_u64(), "count":count, "names":names})
+}
+
 pub fn start(build: &'static str) {
     if let Some(writer) = WRITER.as_ref() {
         writer.emit(json!({"event":"start", "build":build, "raw_demo":*RAW_DEMO, "limit":LIMIT}));
@@ -321,6 +378,18 @@ mod tests {
         let longer = Comparison::new("hello", "Hello, hello.");
         assert!(longer.added_suffix && !longer.same_letters_digits);
         assert!(!longer.metadata().to_string().contains("hello"));
+    }
+
+    #[test]
+    fn prejoin_trace_only_records_counts() {
+        let body = json!({"participantCounts":{"totalParticipants":2,"lobbyParticipants":"private"},
+            "participants":{"private-id":{"details":{"displayName":"private-name"},
+            "endpoints":{"private-endpoint":{"call":{}}}}}});
+        let event = roster_metadata(&body, true, 1, 0);
+        assert_eq!(event["call_endpoints"], 1);
+        assert_eq!(event["names"], 0);
+        assert!(event["lobby"].is_null());
+        assert!(!event.to_string().contains("private"));
     }
 
     #[test]

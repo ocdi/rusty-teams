@@ -472,12 +472,14 @@ impl CallLauncher {
     ) {
         let started = std::time::Instant::now();
         let report = |status: &'static str| {
+            calling::captions::trace::prejoin_status(status, live_url.is_some());
             crate::diagnostics::record(format!(
                 "calls: prejoin roster live_url={} {status} after {} ms",
                 live_url.is_some(),
                 started.elapsed().as_millis()
             ));
         };
+        report("starting");
         let engine = tokio::select! {
             _ = updates.closed() => return,
             engine = self.ready_engine() => engine,

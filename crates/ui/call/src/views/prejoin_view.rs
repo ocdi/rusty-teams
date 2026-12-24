@@ -100,6 +100,7 @@ pub struct PrejoinView {
     preview: CameraPreview,
     options: JoinOptions,
     mic: PrejoinMic,
+    traced_attendance: Option<(usize, usize)>,
     cameras: Vec<DeviceEntry>,
     devices: DeviceLists,
     camera: DeviceChoice,
@@ -172,6 +173,7 @@ impl PrejoinView {
             preview,
             options,
             mic: PrejoinMic::default(),
+            traced_attendance: None,
             cameras: camera_entries(&[]),
             devices: if demo {
                 demo_devices()
@@ -680,6 +682,11 @@ fn centered_note(text: &str) -> AnyElement {
 impl PrejoinView {
     fn attendance(&mut self, pending: &PendingJoin) -> Option<AnyElement> {
         let attendance = pending.attendance();
+        let counts = (attendance.count, attendance.people.len());
+        if self.traced_attendance != Some(counts) {
+            self.traced_attendance = Some(counts);
+            calling::captions::trace::prejoin_display(counts.0, counts.1);
+        }
         self.mic.observe_attendance(attendance.count);
         let label = match attendance.count {
             0 => return None,
