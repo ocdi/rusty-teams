@@ -105,10 +105,10 @@ impl Render for TranscriptPanel {
         let transcript = state.call.as_ref().map(|call| &call.model.transcript);
         let empty = transcript.is_none_or(|transcript| transcript.is_empty());
         let rows: Vec<AnyElement> = transcript
-            .map(|transcript| transcript.filtered(&query))
+            .map(|transcript| transcript.panel_rows(&query))
             .unwrap_or_default()
             .into_iter()
-            .map(|entry| {
+            .map(|(entry, text)| {
                 v_flex()
                     .gap(px(2.))
                     .child(
@@ -131,7 +131,7 @@ impl Render for TranscriptPanel {
                                     .child(clock_label(entry.offset)),
                             ),
                     )
-                    .child(div().text_size(px(13.)).child(entry.text.clone()))
+                    .child(div().text_size(px(13.)).child(text))
                     .into_any_element()
             })
             .collect();

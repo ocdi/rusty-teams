@@ -28,6 +28,14 @@ labels, finality and whether the parser emitted, skipped or deduplicated it.
 recent row in transcript order for that speaker in the search window. Text
 comparisons against that row help explain unexpected `New` actions.
 
+For a controlled test, set `RUSTY_TEAMS_CAPTION_INSPECT=1` before launch to
+show the last 64 parsed updates in the call's transcript panel. This replaces
+the normal panel view for the process. It shows speaker names, partial/final
+status and quoted text with invisible control characters escaped. Avoid
+screen sharing this view. The caption overlay still consolidates rows.
+Inspection works without a trace path and never adds text to the trace.
+Quit and restart without the variable for the normal panel.
+
 For exact **synthetic** demo text only, set `RUSTY_TEAMS_CAPTION_RAW_DEMO=1`
 and `TEAMS_DEMO_CALL=recording` in the process environment and launch with
 `--demo` using a new trace path. Only the built-in demo generator writes text.

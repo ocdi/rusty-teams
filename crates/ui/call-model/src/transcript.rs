@@ -5,6 +5,10 @@ use calling::captions::CaptionIdSource;
 use calling::captions::trace::{self, Action};
 
 const RECENT_WINDOW: usize = 16;
+const INSPECT_LIMIT: usize = 64;
+static INSPECT: std::sync::LazyLock<bool> = std::sync::LazyLock::new(|| {
+    std::env::var_os("RUSTY_TEAMS_CAPTION_INSPECT").is_some_and(|value| value == "1")
+});
 
 // A final result can capitalize sentence starts and add punctuation. Keep word
 // boundaries, apostrophes, hyphens and punctuation inside numbers significant.
@@ -102,6 +106,8 @@ impl TranscriptEntry {
 #[derive(Debug, Clone, Default)]
 pub struct Transcript {
     entries: Vec<TranscriptEntry>,
+    // For the live panel only. Never pass this history to the trace writer.
+    inspected: VecDeque<TranscriptEntry>,
     // A delayed result can still carry the ID replaced by the final caption.
     superseded: VecDeque<(String, String)>,
 }
@@ -145,6 +151,9 @@ impl Transcript {
 
     /// Return the row so the overlay and transcript update the same utterance.
     pub(crate) fn note(&mut self, mut entry: TranscriptEntry) -> Option<(usize, &TranscriptEntry)> {
+        if *INSPECT {
+            self.inspect_entry(&entry);
+        }
         if entry.id_source == CaptionIdSource::Result
             && self
                 .superseded
@@ -214,15 +223,51 @@ impl Transcript {
     }
 
     pub fn filtered(&self, query: &str) -> Vec<&TranscriptEntry> {
-        let needle = query.trim().to_lowercase();
-        self.entries
-            .iter()
-            .filter(|entry| {
-                needle.is_empty()
-                    || entry.text.to_lowercase().contains(&needle)
-                    || entry.speaker.to_lowercase().contains(&needle)
+        Self::search(self.entries.iter(), query)
+    }
+
+    fn inspect_entry(&mut self, entry: &TranscriptEntry) {
+        if self.inspected.len() == INSPECT_LIMIT {
+            self.inspected.pop_front();
+        }
+        let mut shown = entry.clone();
+        shown.id.clear();
+        shown.user_id.clear();
+        self.inspected.push_back(shown);
+    }
+
+    pub fn panel_rows(&self, query: &str) -> Vec<(&TranscriptEntry, String)> {
+        if self.inspected.is_empty() {
+            return self
+                .filtered(query)
+                .into_iter()
+                .map(|e| (e, e.text.clone()))
+                .collect();
+        }
+        Self::search(self.inspected.iter(), query)
+            .into_iter()
+            .map(|e| {
+                let status = match e.is_final {
+                    Some(true) => "final",
+                    Some(false) => "partial",
+                    None => "unknown",
+                };
+                (e, format!("[{status}] {:?}", e.text))
             })
             .collect()
+    }
+
+    fn search<'a>(
+        rows: impl Iterator<Item = &'a TranscriptEntry>,
+        query: &str,
+    ) -> Vec<&'a TranscriptEntry> {
+        let needle = query.trim().to_lowercase();
+        rows.filter(|entry| {
+            needle.is_empty()
+                || entry.text.to_lowercase().contains(&needle)
+                || entry.speaker.to_lowercase().contains(&needle)
+        })
+        .collect()
     }
 }
 
@@ -289,6 +334,25 @@ mod tests {
         assert_eq!(transcript.entries.len(), 1);
         assert_eq!(transcript.entries[0].text, "We need bananas.");
         assert_eq!(transcript.entries[0].offset, Duration::from_secs(1));
+    }
+
+    #[test]
+    fn caption_inspection_shows_intermediate_text_only_in_the_panel() {
+        let mut transcript = Transcript::default();
+        for i in 0..=INSPECT_LIMIT {
+            let mut item = entry("one", "Ana", &format!("word {i}"), 1);
+            item.is_final = Some(i == INSPECT_LIMIT);
+            if !*INSPECT {
+                transcript.inspect_entry(&item);
+            }
+            transcript.note(item);
+        }
+        let rows = transcript.panel_rows("word");
+        assert_eq!(rows.len(), INSPECT_LIMIT);
+        assert_eq!(rows[0].1, "[partial] \"word 1\"");
+        assert_eq!(rows.last().unwrap().1, "[final] \"word 64\"");
+        assert_eq!(transcript.filtered("").len(), 1);
+        assert_eq!(transcript.filtered("")[0].text, "word 64");
     }
 
     #[test]
