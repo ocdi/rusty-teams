@@ -2650,6 +2650,35 @@ mod tests {
     }
 
     #[test]
+    fn caption_first_word_can_grow_across_partial_result_ids() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let start = Instant::now();
+        for (i, text) in ["Flor", "Floren", "Florence", "Florence."]
+            .iter()
+            .enumerate()
+        {
+            let at = start + Duration::from_millis(i as u64 * 200);
+            model.note_caption(caption(&i.to_string(), "Ana", text, i == 3), at);
+            assert_eq!(model.visible_captions(at).len(), 1);
+            assert_eq!(model.transcript.filtered("").len(), 1);
+        }
+    }
+
+    #[test]
+    fn caption_final_can_capitalize_a_surname_in_place() {
+        let mut model = meeting_with_me();
+        model.apply(CallUpdate::Captions(CaptionState::On));
+        let now = Instant::now();
+        model.note_caption(caption("a", "Ana", "Mara lind is here", false), now);
+        model.note_caption(caption("b", "Ana", "Mara Lind is here.", true), now);
+        assert_eq!(model.visible_captions(now).len(), 1);
+        let rows = model.transcript.filtered("");
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0].text, "Mara Lind is here.");
+    }
+
+    #[test]
     fn caption_shorter_final_leaves_room_for_the_next_sentence() {
         let mut model = meeting_with_me();
         let start = Instant::now();
