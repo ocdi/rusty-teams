@@ -98,5 +98,12 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0087](0087-mcp-get-file-saves-attached-files.md) | MCP `get_file` saves attached files in a folder of the app |
 | [0088](0088-a-guest-org-whose-cache-does-not-open.md) | A guest org whose cache does not open leaves the window as it is |
 | [0089](0089-repeating-a-new-meeting.md) | How a new meeting repeats |
+| [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
+| [ocdi-0002](ocdi-0002-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
+| [ocdi-0003](ocdi-0003-meeting-media-recovery.md) | Recover meeting media within the existing call |
+| [ocdi-0004](ocdi-0004-switching-meetings.md) | Wait for local media hold before switching meetings |
+| [ocdi-0005](ocdi-0005-live-meeting-banner.md) | Show live meeting status without opening prejoin |
+| [ocdi-0006](ocdi-0006-background-mute.md) | Toggle call mute from a desktop shortcut |
+| [ocdi-0007](ocdi-0007-prejoin-roster-lifetime.md) | Tie the meeting preview roster to the pending join |
 
 Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` and `0033` are proposed. `0027` supersedes `0006`. `0041` is proposed to supersede `0017`. `0032` replaces the "no rename" line of `0013`. `0042` extends `0022` to macOS. `0059` stops the idle managed browser after parking. `0045` changes how `0003` talks to a Chromium browser. `0046` replaces the device track processing of `0027`. `0053` is proposed to supersede `0036`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).

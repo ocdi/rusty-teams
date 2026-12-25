@@ -89,3 +89,10 @@ The body follows the PR template: `## Summary` shown first (a few sentences, a B
 7. At most 5 open PRs, drafts included.
 8. Title: `type(scope): message`. Type is one of `feat fix perf refactor docs test chore ci build`, the scope is lowercase, no emoji. Write it from the user's view. It becomes the release note line.
 9. After opening, check the PR gate's comment, or run `python3 .github/scripts/pr_gate.py --dry-run <PR number>`. If it lists anything, add it; if the PR is a draft, mark it ready for review again.
+
+## Rust build storage (fork)
+
+- Prefer the shared Cargo target directory. Across worktrees, set `CARGO_TARGET_DIR` to the same absolute path.
+- Run checks in one worktree at a time. When switching worktrees, refresh the timestamps of differing sources so Cargo rebuilds changed crates even if their files are older than the shared artifacts.
+- When an isolated target directory is necessary, set `CARGO_INCREMENTAL=0`.
+- Remove temporary target directories you created when checks finish, even if they fail. Never leave abandoned per-PR build directories behind.
