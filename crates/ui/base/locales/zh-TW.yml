@@ -2193,6 +2193,8 @@ composer:
     everyone: "通知聊天中的所有人"
     not_in_chat: "不在此聊天中"
     suggestions: "建議"
+    tag_one: "1 人"
+    tag_many: "%{count} 人"
     tag: "標籤"
     team: "團隊"
   plus:

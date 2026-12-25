@@ -2194,6 +2194,8 @@ composer:
     not_in_chat: "不在此聊天中"
     suggestions: "建议"
     tag: "标记"
+    tag_one: "1 人"
+    tag_many: "%{count} 人"
     team: "团队"
   plus:
     schedule_meeting: "安排会议"

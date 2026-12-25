@@ -2193,6 +2193,8 @@ composer:
     everyone: "Сповістити всіх у чаті"
     not_in_chat: "Не в цьому чаті"
     suggestions: "Пропозиції"
+    tag_one: "1 особа"
+    tag_many: "Кількість осіб: %{count}"
     tag: "Тег"
     team: "Команда"
   plus:

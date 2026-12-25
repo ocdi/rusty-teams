@@ -2194,6 +2194,8 @@ composer:
     not_in_chat: "Não está neste chat"
     suggestions: "Sugestões"
     tag: "Marca"
+    tag_one: "1 pessoa"
+    tag_many: "%{count} pessoas"
     team: "Equipe"
   plus:
     schedule_meeting: "Agendar reunião"

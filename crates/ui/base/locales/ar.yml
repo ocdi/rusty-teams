@@ -2194,6 +2194,8 @@ composer:
     not_in_chat: "ليس في هذه المحادثة"
     suggestions: "اقتراحات"
     tag: "وسم"
+    tag_one: "شخص واحد"
+    tag_many: "عدد الأشخاص: %{count}"
     team: "فريق"
   plus:
     schedule_meeting: "جدولة اجتماع"

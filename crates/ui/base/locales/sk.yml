@@ -2194,6 +2194,8 @@ composer:
     not_in_chat: "Nie je v tomto chate"
     suggestions: "Návrhy"
     tag: "Značka"
+    tag_one: "1 osoba"
+    tag_many: "Počet osôb: %{count}"
     team: "Tím"
   plus:
     schedule_meeting: "Naplánovať schôdzu"

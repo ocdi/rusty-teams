@@ -2194,6 +2194,8 @@ composer:
     not_in_chat: "Không có trong cuộc trò chuyện này"
     suggestions: "Gợi ý"
     tag: "Thẻ"
+    tag_one: "1 người"
+    tag_many: "%{count} người"
     team: "Nhóm"
   plus:
     schedule_meeting: "Lên lịch cuộc họp"
