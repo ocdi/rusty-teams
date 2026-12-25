@@ -11,7 +11,8 @@ three rows. A scheduled time range alone does not establish that anyone has
 joined. Selecting a scheduled meeting follows the calendar's normal preview
 path. Selecting the active meeting raises its window, including during recovery.
 The menu uses the generic Meeting label for an untitled meeting, Meet now or
-a sensitive calendar title. Public titles are visible to the OS. The Jump List
+a sensitive calendar title. Missing sensitivity metadata and unmatched live
+meetings also get a generic label. Public titles are visible to the OS. The Jump List
 uses a process-specific numeric key instead of a meeting URL. A stale shortcut
 cannot start the client or join a replacement meeting.
 

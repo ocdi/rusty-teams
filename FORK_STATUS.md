@@ -1,8 +1,12 @@
 # Rusty Teams fork status
 
-**2026-12-25 · No open upstream PRs.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) is based on [upstream `ea3e558b`](https://github.com/danieldaeschle/rusty-teams/commit/ea3e558b). The [previous fork tip](https://github.com/ocdi/rusty-teams/commit/4e41bc37) preserves the original integration history.
+**2026-12-25 · One open upstream PR.** [Fork `main`](https://github.com/ocdi/rusty-teams/tree/main) is based on [upstream `ea3e558b`](https://github.com/danieldaeschle/rusty-teams/commit/ea3e558b). The [previous fork tip](https://github.com/ocdi/rusty-teams/commit/4e41bc37) preserves the original integration history.
 
 Use `main` to run the combined client. Use the linked **isolated branch** to test or update one upstream PR. Its commit IDs can differ from `main` because fixes are integrated separately. [Live upstream PR list](https://github.com/danieldaeschle/rusty-teams/pulls?q=is%3Apr+author%3Aocdi).
+
+## Open upstream PRs
+
+[Up next on the Windows taskbar and Ubuntu Dock · #1709](https://github.com/danieldaeschle/rusty-teams/pull/1709) · [Issue #1370](https://github.com/danieldaeschle/rusty-teams/issues/1370) · [`upstream-pr/up-next`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/up-next) at `2870f368`. The PR excludes tray and macOS changes. The readiness gate passed. The Linux build and 247 focused tests passed; an idle-frame layout test also failed on unmodified upstream `05582e79`. The final Windows build and live activation remain unverified.
 
 ## Verification
 
@@ -30,7 +34,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 | Show channel tag counts and retain suggestions only for the same growing mention query. | — | Fork only | [Mentions](crates/ui/composer/src/views/composer/mentions.rs) |
 | Recheck saved channel profiles and failed lookups before reusing names for this organization. Leave sidebar retries pending. | — | Fork only | [Profile lookup](crates/core/src/native/source.rs) |
 | Bind `teams --toggle-mute` to a desktop shortcut to toggle the active call's microphone without raising Teams or changing system mute. | — | Fork only | [Setup and design](docs/decisions/ocdi-0006-background-mute.md) |
-| Show **Up next** on the Windows taskbar, Ubuntu Dock, Linux tray and macOS menu bar. Return to an active meeting or open the preview for a calendar meeting. | [Earlier prototype](https://github.com/ocdi/rusty-teams/tree/feature/live-meeting-banner) · Ubuntu Dock on `main` | [#1370](https://github.com/danieldaeschle/rusty-teams/issues/1370) awaits acceptance. Matching Join actions landed upstream in #1532. | [Behavior and verification](docs/decisions/ocdi-0008-up-next.md) |
+| Also show **Up next** in the Linux tray and macOS menu bar. | [Earlier prototype](https://github.com/ocdi/rusty-teams/tree/feature/live-meeting-banner) | Fork only. The taskbar and Dock are in [#1709](https://github.com/danieldaeschle/rusty-teams/pull/1709). | [Behavior and verification](docs/decisions/ocdi-0008-up-next.md) |
 | Give repeated custom emoji separate animation state in drafts, jumbo messages and reaction lists. | — | Playback landed via [#1264](https://github.com/danieldaeschle/rusty-teams/pull/1264) and [#1320](https://github.com/danieldaeschle/rusty-teams/pull/1320). No confirmed visual regression. | [GIF playback](https://github.com/ocdi/rusty-teams/commit/2089f4d7) |
 | Confirm external Activity links before opening. Remember approvals per app, HTTPS origin and Teams entity app ID when present. Manage exceptions in Settings → Notifications. | — | Fork only | [Design](docs/decisions/ocdi-0002-activity-external-links.md) |
 | Build an installable Ubuntu amd64 `.deb` on manual request only. | — | Fork only | [Run workflow](https://github.com/ocdi/rusty-teams/actions/workflows/ubuntu-deb.yml) · [Design](docs/decisions/ocdi-0001-ubuntu-packages.md) |
