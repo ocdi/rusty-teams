@@ -337,6 +337,8 @@ settings:
     spellcheck_download_failed: "تعذّر التنزيل: %{languages}"
     spellcheck_downloading: "%{language} (جارٍ التنزيل...)"
   notifications:
+    activity_links: روابط النشاط التي تُفتح دون طلب التأكيد
+    ask_again: طلب التأكيد مجددًا
     weekly_pause: "إيقاف مؤقت أسبوعي"
     pause_detail: "أوقف الإشعارات على هذا الجهاز في الأوقات المحلية المحددة."
     pause_days: "أيام بدء الإيقاف"
@@ -2696,6 +2698,12 @@ state:
     added_history_days: "أضاف %{initiator} %{targets} إلى الدردشة وشارك سجل الدردشة لآخر %{days} يوم."
 activity:
   a_team: "فريق"
+  cannot_open: "يتعذّر على Rusty Teams فتح هذا الإشعار. لا يوجد رابط صالح."
+  open_app: "هل تريد فتح رابط من %{app}؟"
+  open_external: "هل تريد فتح هذا الإشعار خارج Rusty Teams؟"
+  external_detail: "يتعذّر على Rusty Teams عرض هذا الإشعار. هل تريد فتحه في تطبيق آخر؟"
+  browser_detail: "يتعذّر على Rusty Teams عرض هذا الإشعار. هل تريد فتحه في المتصفح؟"
+  remember_app: "افتح دائمًا إشعارات هذا التطبيق على هذا الموقع"
   added_you: "أضافك %{actor} إلى %{team}"
   agent_proposals: "اقتراحات الوكيل"
   asked_join_meeting: "طلب منك %{actor} الانضمام إلى اجتماع"

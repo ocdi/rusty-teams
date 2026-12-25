@@ -337,6 +337,8 @@ settings:
     spellcheck_download_failed: "Impossibile scaricare: %{languages}"
     spellcheck_downloading: "%{language} (download in corso...)"
   notifications:
+    activity_links: "Link delle attività da aprire senza conferma"
+    ask_again: "Chiedi di nuovo"
     weekly_pause: Pausa settimanale
     pause_detail: Sospendi le notifiche su questo dispositivo agli orari locali selezionati.
     pause_days: Giorni di inizio della pausa
@@ -2696,6 +2698,12 @@ state:
     added_history_days: "%{initiator} ha aggiunto %{targets} alla chat e ha condiviso la cronologia della chat degli ultimi %{days} giorni."
 activity:
   a_team: un team
+  cannot_open: "Rusty Teams non può aprire questa notifica. Nessun link utilizzabile."
+  open_app: "Aprire un link da %{app}?"
+  open_external: "Aprire questa notifica al di fuori di Rusty Teams?"
+  external_detail: "Rusty Teams non può visualizzare questa notifica. Aprirla in un’altra app?"
+  browser_detail: "Rusty Teams non può visualizzare questa notifica. Aprirla nel browser?"
+  remember_app: "Apri sempre le notifiche di questa app su questo sito"
   added_you: "%{actor} ti ha aggiunto a %{team}"
   agent_proposals: Proposte degli agenti
   asked_join_meeting: "%{actor} ti ha chiesto di partecipare a una riunione"

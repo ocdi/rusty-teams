@@ -74,7 +74,7 @@ fn entry_of(item: &ActivityItem) -> Entry {
             .source_app_name
             .clone()
             .or_else(|| item.thread_topic.clone()),
-        link: item.tap_url.clone(),
+        link: super::ActivityLink::from_item(item, kind),
         reply_id: channel_reply(item, kind),
         title: app_title(item),
         event_range: item
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(recap.conversation_id, "19:meeting_Zm9v@thread.v2");
         assert_eq!(recap.message_id, "");
         assert_eq!(
-            recap.link.as_deref(),
+            recap.link.as_ref().map(|link| link.url.as_str()),
             Some("https://teams.microsoft.com/l/entity/x")
         );
     }

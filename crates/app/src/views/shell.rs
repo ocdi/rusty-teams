@@ -1,3 +1,4 @@
+mod activity_links;
 pub(crate) mod chat_list_resize;
 mod meeting_banner;
 mod navigation;
@@ -547,9 +548,10 @@ impl AppShell {
             )
         });
         let panel_subscriptions = [
-            cx.subscribe(
+            cx.subscribe_in(
                 &activity_panel,
-                |this, _, event: &ActivityPanelEvent, cx| match event {
+                window,
+                |this, panel, event: &ActivityPanelEvent, window, cx| match event {
                     ActivityPanelEvent::OpenSettings => this.state.update(cx, |state, cx| {
                         state.open_settings(SettingsSection::Notifications, cx)
                     }),
@@ -563,12 +565,17 @@ impl AppShell {
                     ActivityPanelEvent::Open {
                         conversation_id,
                         message_id,
-                        link,
+                        activity_id,
                     } => {
-                        if !this.open_message(conversation_id, message_id, cx)
-                            && let Some(link) = link
-                        {
-                            app_base::open_link::open_url(cx, link);
+                        let opened = this.open_message(conversation_id, message_id, cx);
+                        if let Some(id) = activity_id {
+                            this.finish_activity_open(
+                                panel.read(cx).activity(),
+                                id,
+                                opened,
+                                window,
+                                cx,
+                            );
                         }
                     }
                 },

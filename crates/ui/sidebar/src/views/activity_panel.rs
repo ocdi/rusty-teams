@@ -56,7 +56,7 @@ pub enum ActivityPanelEvent {
     Open {
         conversation_id: String,
         message_id: String,
-        link: Option<String>,
+        activity_id: Option<String>,
     },
     /// A calendar item: Teams opens the event in its own calendar, not the link.
     OpenEvent {
@@ -160,11 +160,13 @@ impl ActivityPanel {
             None => ActivityPanelEvent::Open {
                 conversation_id: entry.conversation_id.clone(),
                 message_id: stored_reply.unwrap_or_else(|| entry.message_id.clone()),
-                link: entry.link.clone(),
+                activity_id: Some(id.to_owned()),
             },
         };
-        self.activity
-            .update(cx, |activity, cx| activity.mark_read(id, cx));
+        if matches!(event, ActivityPanelEvent::OpenEvent { .. }) {
+            self.activity
+                .update(cx, |activity, cx| activity.mark_read(id, cx));
+        }
         cx.emit(event);
     }
 
@@ -174,6 +176,7 @@ impl ActivityPanel {
             .id(ElementId::Name(
                 format!("activity-filter-{}", filter.label()).into(),
             ))
+            .debug_selector(move || format!("activity-filter-{}", filter.key()))
             .h(px(24.))
             .px(px(12.))
             .flex()
@@ -422,7 +425,7 @@ impl ActivityPanel {
         cx.emit(ActivityPanelEvent::Open {
             conversation_id: pending.conversation_id.clone(),
             message_id: pending.jump_message_id().to_owned(),
-            link: None,
+            activity_id: None,
         });
     }
 }

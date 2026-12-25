@@ -162,7 +162,7 @@ pub struct Entry {
     /// The app that posted the item (`sourceAppDisplayName`), without the thread topic fallback
     /// of `source_label`.
     pub source_app: Option<String>,
-    pub link: Option<String>,
+    pub link: Option<super::ActivityLink>,
     pub reply_id: Option<String>,
     pub title: Option<String>,
     pub event_range: Option<(DateTime<Utc>, DateTime<Utc>)>,

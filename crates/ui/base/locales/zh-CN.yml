@@ -337,6 +337,8 @@ settings:
     spellcheck_download_failed: "无法下载：%{languages}"
     spellcheck_downloading: "%{language}（正在下载…）"
   notifications:
+    activity_links: 无需询问即可打开的活动链接
+    ask_again: 再次询问
     weekly_pause: "每周定时暂停通知"
     pause_detail: "按照选定的当地时间暂停此设备上的通知。"
     pause_days: "每周哪几天开始暂停通知"
@@ -2696,6 +2698,12 @@ state:
     added_history_days: "%{initiator} 已将 %{targets} 添加到聊天，并共享了过去 %{days} 天的聊天记录。"
 activity:
   a_team: "某个团队"
+  cannot_open: "Rusty Teams 无法打开此通知。没有可用的链接。"
+  open_app: "要打开来自 %{app} 的链接吗？"
+  open_external: "要在 Rusty Teams 外部打开此通知吗？"
+  external_detail: "Rusty Teams 无法显示此通知。要在其他应用中打开吗？"
+  browser_detail: "Rusty Teams 无法显示此通知。要在浏览器中打开吗？"
+  remember_app: "始终在此网站上打开来自此应用的通知"
   added_you: "%{actor} 已将你添加到 %{team}"
   agent_proposals: "智能体建议"
   asked_join_meeting: "%{actor} 邀请你加入会议"

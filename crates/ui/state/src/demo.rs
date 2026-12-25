@@ -1129,6 +1129,23 @@ pub fn activity_snapshot() -> ActivitySnapshot {
             at(0, 9, 0),
             false,
         ),
+        ActivityItem {
+            source_app_name: Some("Updates".into()),
+            source_user_id: None,
+            tap_url: Some("https://teams.microsoft.com/l/entity/demo-updates/weekly".into()),
+            ..item(
+                "demo-activity-updates",
+                "msGraph",
+                "updateReminder",
+                "",
+                "",
+                "",
+                ("", "Updates"),
+                "Your weekly update is due today.",
+                at(0, 8, 30),
+                false,
+            )
+        },
         item(
             "demo-activity-5",
             "follow",
