@@ -95,11 +95,16 @@ impl PreviewRoster {
                 .count();
             if total > known {
                 self.complete = false;
-            } else if total < known && !has_list {
-                // We can't tell whose names to show. Keep known exclusions
-                // for subsequent totals and arrivals after this count.
+            } else if total < known && !full_snapshot {
+                // The total can fall before the departure arrives. A partial
+                // update only confirms the people it lists.
                 self.roster.retain_preview_members(sequence, |member| {
-                    arrived_later(member) || (total > 0 && member.joined && excluded_member(member))
+                    arrived_later(member)
+                        || (total > 0
+                            && (sequence.map_or_else(
+                                || body["participants"].get(&member.mri).is_some(),
+                                |seq| member.confirmed_at >= seq,
+                            ) || (member.joined && excluded_member(member))))
                 });
                 self.complete = false;
             }
@@ -116,7 +121,7 @@ impl PreviewRoster {
             later_arrivals += usize::from(arrived_later(member));
             if self
                 .count_sequence
-                .is_none_or(|seq| member.membership_since >= seq)
+                .is_none_or(|seq| member.confirmed_at >= seq)
             {
                 confirmed_since_count += 1;
             }
@@ -351,9 +356,10 @@ impl PreviewEnd {
             .iter()
             .find_map(|key| body.get(key))
             .unwrap_or(body);
-        let codes = ["code", "subCode", "phrase"]
+        // Service phrases are free text. Keep only numeric codes in diagnostics.
+        let codes = ["code", "subCode"]
             .iter()
-            .filter_map(|key| Some(format!(" {key}={}", end.get(key)?)))
+            .filter_map(|key| Some(format!(" {key}={}", end.get(key)?.as_u64()?)))
             .collect::<String>();
         let address = end["conversationUrl"]["Location"].as_str();
         PreviewEnd {
@@ -387,7 +393,8 @@ mod tests {
     fn a_running_meeting_names_the_conversation_to_subscribe_to() {
         let end = |code: u64, url: &str| {
             let body = json!({"conversationEnd": {
-                "code": code, "subCode": 5704, "conversationUrl": {"Location": url},
+                "code": code, "subCode": 5704, "phrase": "private service text",
+                "conversationUrl": {"Location": url},
             }});
             PreviewEnd::of("conversation ended", &body)
         };
@@ -449,6 +456,68 @@ mod tests {
         assert_eq!(attendance.count, 1);
         assert_eq!(attendance.people.len(), 1);
         assert_eq!(attendance.people[0].name, "Bo");
+    }
+
+    #[test]
+    fn a_name_edit_cannot_undo_a_lower_total_on_a_partial_update() {
+        for snapshot in [false, true] {
+            let mut roster = PreviewRoster::default();
+            let mut list = json!({"sequenceNumber":4, "participants":{
+                "a":{"state":"active"}, "b":{"state":"active"},
+                "c":{"state":"active"}, "d":{"state":"active","details":{"displayName":"Dee"}}
+            }});
+            assert_eq!(roster.update(&list, true, ME).unwrap().count, 4);
+            let lower = json!({"sequenceNumber":5, "participantCounts":{"totalParticipants":3},
+                "participants":{"a":{"state":"active","details":{"displayName":"Ana"}}}});
+            assert_eq!(roster.update(&lower, snapshot, ME).unwrap().count, 3);
+            let edit = json!({"sequenceNumber":6, "participants":{
+                "b":{"state":"active","details":{"displayName":"Bo"}}
+            }});
+            let attendance = roster.update(&edit, false, ME).unwrap();
+            assert_eq!(attendance.count, 3);
+            let names: Vec<_> = attendance.people.iter().map(|p| p.name.as_str()).collect();
+            assert_eq!(names, ["Ana", "Bo"]);
+
+            let more = json!({"sequenceNumber":7, "participants":{
+                "c":{"state":"active"}, "e":{"state":"active"}
+            }});
+            assert_eq!(roster.update(&more, false, ME).unwrap().count, 4);
+
+            list["sequenceNumber"] = json!(8);
+            list["participants"].as_object_mut().unwrap().remove("d");
+            assert_eq!(roster.update(&list, true, ME).unwrap().count, 3);
+            let join = json!({"sequenceNumber":9, "participants":{"f":{"state":"active"}}});
+            assert_eq!(roster.update(&join, false, ME).unwrap().count, 4);
+        }
+    }
+
+    #[test]
+    fn a_partial_count_keeps_a_newer_name_edit_in_either_order() {
+        let list = json!({"sequenceNumber":4, "participantCounts":{"totalParticipants":5},
+            "participants":{"a":{"state":"active"}, "b":{"state":"active"},
+                "c":{"state":"active"}, "d":{"state":"active"}}});
+        let edit = json!({"sequenceNumber":7, "participants":{
+            "b":{"state":"active","version":5,"details":{"displayName":"Bo"}}
+        }});
+        let lower = json!({"sequenceNumber":6, "participantCounts":{"totalParticipants":3},
+            "participants":{"a":{"state":"active"}}});
+        for (first, second) in [(&edit, &lower), (&lower, &edit)] {
+            let mut roster = PreviewRoster::default();
+            roster.update(&list, true, ME).unwrap();
+            roster.update(first, false, ME).unwrap();
+            let attendance = roster.update(second, false, ME).unwrap();
+            assert_eq!(attendance.count, 3);
+            assert_eq!(attendance.people[0].name, "Bo");
+        }
+    }
+
+    #[test]
+    fn an_unsequenced_arrival_can_confirm_a_newer_membership() {
+        let mut roster = PreviewRoster::default();
+        let empty = json!({"sequenceNumber":5,"participantCounts":{"totalParticipants":0}});
+        roster.update(&empty, false, ME).unwrap();
+        let join = json!({"participants":{"a":{"state":"active","version":6}}});
+        assert_eq!(roster.update(&join, false, ME).unwrap().count, 1);
     }
 
     #[test]
