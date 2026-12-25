@@ -504,10 +504,13 @@ impl AppState {
             {
                 return None;
             }
-            let target = call.meeting_target.as_ref()?;
-            let meeting = self.running_meeting(&target.thread_id).filter(|meeting| {
-                target.message_id.as_deref().unwrap_or("0")
-                    == meeting.message_id.as_deref().unwrap_or("0")
+            let thread = call
+                .meeting_target
+                .as_ref()
+                .map(|target| &target.thread_id)
+                .or(call.conversation_id.as_ref())?;
+            let meeting = self.running_meeting(thread).filter(|meeting| {
+                self.current_meeting_matches(thread, meeting.message_id.as_deref())
             });
             return Some((
                 meeting,
