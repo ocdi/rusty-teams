@@ -29,6 +29,7 @@ impl CommandWaker {
 /// Starts the first line of a forwarded message that carries the launch's activation token.
 /// The command, if any, follows on the next line. A message without it is only the command.
 const ACTIVATION_TOKEN_LINE: &str = "activation-token ";
+const BACKGROUND_PREFIX: &str = "background ";
 
 const RETRY_INTERVAL: Duration = Duration::from_millis(200);
 const RETRY_TIMEOUT: Duration = Duration::from_secs(15);
@@ -102,6 +103,11 @@ fn launch_activation_token() -> Option<String> {
 
 fn received(message: &[u8]) {
     let message = String::from_utf8_lossy(message);
+    if let Some(command) = message.strip_prefix(BACKGROUND_PREFIX) {
+        queue_command(command.trim());
+        WAKER.wake();
+        return;
+    }
     let (token, command) = decode(&message);
     if let Some(token) = token {
         *ACTIVATION_TOKEN
@@ -118,6 +124,11 @@ pub fn deliver(command: &str) {
     ACTIVATION.store(true, Ordering::Release);
     queue_command(command);
     WAKER.wake();
+}
+
+/// Send directly: even a probe connection on Unix looks like an empty launch.
+pub fn forward_in_background(name: &str, command: &str) {
+    platform::notify_primary(name, &format!("{BACKGROUND_PREFIX}{command}"));
 }
 
 /// What a second process asks of the running instance.
@@ -397,7 +408,9 @@ mod platform {
 
     pub fn notify_primary(name: &str, command: &str) {
         let path = own_pipe_beside(name).unwrap_or_else(|| pipe_path(name));
-        let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        if !command.starts_with(super::BACKGROUND_PREFIX) {
+            let _ = unsafe { AllowSetForegroundWindow(ASFW_ANY) };
+        }
         for _ in 0..CONNECT_ATTEMPTS {
             if let Ok(mut pipe) = pipe_client().write(true).open(&path) {
                 // Another account can create this pipe name first: it gets no command.
@@ -586,6 +599,18 @@ mod platform {
 mod tests {
     use super::*;
 
+    fn wait_for_commands() -> Vec<String> {
+        let started = Instant::now();
+        loop {
+            let commands = take_commands();
+            if !commands.is_empty() {
+                return commands;
+            }
+            assert!(started.elapsed() < Duration::from_secs(1));
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
     #[test]
     fn replacing_the_command_waker_does_not_wake_another_centers_scheduler() {
         use std::sync::{Arc, mpsc};
@@ -675,6 +700,9 @@ mod tests {
         };
         assert_eq!(claim(&name, false, &launch), Claim::Primary);
         assert!(take_commands().is_empty());
+        forward_in_background(&name, "toggle-mute");
+        assert_eq!(wait_for_commands(), ["toggle-mute"]);
+        assert!(!take_activation());
         assert_eq!(claim(&name, false, &launch), Claim::Forwarded);
         let started = Instant::now();
         let mut commands = Vec::new();
