@@ -84,7 +84,11 @@ fn entry_from(item: &Value) -> Option<CaptionEntry> {
         id,
         id_source,
         user_id,
-        display_name: item["displayName"].as_str().unwrap_or_default().to_owned(),
+        display_name: item["displayName"]
+            .as_str()
+            .or_else(|| item["userDisplayName"].as_str())
+            .unwrap_or_default()
+            .to_owned(),
         text: text.to_owned(),
         is_final: item["isFinal"].as_bool(),
     })
@@ -336,11 +340,12 @@ mod tests {
     fn caption_updates_prefer_a_numeric_utterance_over_changing_result_ids() {
         let entries = parse_caption_message(
             br#"{"textTracks":[
-            {"id":"a","utteranceId":42,"text":"Hello"},
+            {"id":"a","utteranceId":42,"userDisplayName":"Ana","text":"Hello"},
             {"id":"b","utteranceId":42,"text":"Hello there"},
             {"id":43,"utteranceId":"","text":"Next"}
         ]}"#,
         );
+        assert_eq!(entries[0].display_name, "Ana");
         assert_eq!(entries[0].id_source, CaptionIdSource::Utterance);
         assert_eq!(entries[0].id, "42");
         assert_eq!(entries[1].id, entries[0].id);
