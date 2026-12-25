@@ -471,7 +471,7 @@ impl CallLauncher {
         updates: watch::Sender<Arc<calling::call::prejoin::Attendance>>,
     ) {
         let started = std::time::Instant::now();
-        let report = |status: &'static str| {
+        let report = |status: &str| {
             crate::diagnostics::record(format!(
                 "calls: prejoin roster live_url={} {status} after {} ms",
                 live_url.is_some(),
