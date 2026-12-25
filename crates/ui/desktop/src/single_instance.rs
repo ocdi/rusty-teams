@@ -417,6 +417,16 @@ mod platform {
                 if !server_is_this_user(&pipe) {
                     return;
                 }
+                // A Jump List click should focus the meeting, without also
+                // activating the main window. Pass foreground rights only to
+                // the verified running instance, never for a mute hotkey.
+                if command
+                    .strip_prefix(super::BACKGROUND_PREFIX)
+                    .is_some_and(|s| s.starts_with("meeting-shortcut "))
+                    && let Some(pid) = server_process(&pipe)
+                {
+                    let _ = unsafe { AllowSetForegroundWindow(pid) };
+                }
                 let _ = pipe.write_all(command.as_bytes());
                 let _ = unsafe { FlushFileBuffers(HANDLE(pipe.as_raw_handle())) };
                 return;

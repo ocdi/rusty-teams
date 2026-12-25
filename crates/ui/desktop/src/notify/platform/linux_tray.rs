@@ -48,6 +48,7 @@ impl Labels {
 }
 
 struct Item {
+    meetings: (String, Vec<super::MeetingShortcut>),
     commands: Sender<TrayCommand>,
     /// Wakes the loop that polls `commands`.
     waker: Waker,
@@ -168,7 +169,7 @@ impl ksni::Tray for Item {
     }
 
     fn menu(&self) -> Vec<MenuItem<Self>> {
-        vec![
+        let mut menu = vec![
             StandardItem {
                 label: menu_label(&self.labels.open),
                 activate: Box::new(|item: &mut Self| item.send(TrayCommand::Open)),
@@ -177,6 +178,39 @@ impl ksni::Tray for Item {
             .into(),
             MenuItem::Separator,
             status_submenu(self),
+        ];
+        if !self.meetings.1.is_empty() {
+            menu.push(MenuItem::Separator);
+            menu.push(
+                StandardItem {
+                    label: menu_label(&self.meetings.0),
+                    enabled: false,
+                    ..Default::default()
+                }
+                .into(),
+            );
+            for meeting in &self.meetings.1 {
+                let key = meeting.key;
+                menu.push(
+                    StandardItem {
+                        label: menu_label(&meeting.label),
+                        icon_name: if meeting.now {
+                            "camera-video"
+                        } else {
+                            "x-office-calendar"
+                        }
+                        .into(),
+                        activate: Box::new(move |item: &mut Self| {
+                            item.send(TrayCommand::Meeting(key))
+                        }),
+                        ..Default::default()
+                    }
+                    .into(),
+                );
+            }
+            menu.push(MenuItem::Separator);
+        }
+        menu.extend([
             StandardItem {
                 label: menu_label(&self.labels.notifications),
                 activate: Box::new(|item: &mut Self| item.send(TrayCommand::Notifications)),
@@ -191,7 +225,8 @@ impl ksni::Tray for Item {
                 ..Default::default()
             }
             .into(),
-        ]
+        ]);
+        menu
     }
 }
 
@@ -207,6 +242,7 @@ impl Tray {
         let base = tray_bases(icon_png)?;
         let (sender, receiver) = channel();
         let item = Item {
+            meetings: Default::default(),
             commands: sender,
             waker,
             labels: Labels::current(),
@@ -229,6 +265,11 @@ impl Tray {
             handle,
             commands: Mutex::new(receiver),
         })
+    }
+
+    pub fn set_meetings(&self, title: String, meetings: Vec<super::MeetingShortcut>) {
+        self.handle
+            .update(move |item| item.meetings = (title, meetings));
     }
 
     pub fn relocalize(&self) {
@@ -410,6 +451,7 @@ mod tests {
 
     fn item(symbolic: bool, presence: TrayPresenceKind) -> Item {
         Item {
+            meetings: Default::default(),
             commands: channel().0,
             waker: crate::notify::wake::channel().0,
             labels: Labels::current(),
@@ -560,9 +602,40 @@ mod tests {
     }
 
     #[test]
+    fn up_next_uses_the_clicked_meeting_key_even_after_a_menu_refresh() {
+        use ksni::Tray as _;
+        let mut tray = item(false, TrayPresenceKind::Busy);
+        let (sender, receiver) = channel();
+        tray.commands = sender;
+        let empty = tray.menu().len();
+        tray.meetings = (
+            "Up next".into(),
+            vec![super::super::MeetingShortcut {
+                label: "Now - Team_sync".into(),
+                key: 42,
+                now: true,
+            }],
+        );
+        let mut menu = tray.menu();
+        let MenuItem::Standard(header) = &menu[4] else {
+            panic!()
+        };
+        assert!(!header.enabled);
+        let MenuItem::Standard(meeting) = menu.remove(5) else {
+            panic!()
+        };
+        assert_eq!(meeting.label, "Now - Team__sync");
+        tray.meetings.1.clear();
+        assert_eq!(tray.menu().len(), empty);
+        (meeting.activate)(&mut tray);
+        assert_eq!(receiver.try_recv(), Ok(TrayCommand::Meeting(42)));
+    }
+
+    #[test]
     fn status_submenu_lists_every_choice_and_reset() {
         let (sender, _receiver) = channel();
         let item = Item {
+            meetings: Default::default(),
             commands: sender,
             waker: crate::notify::wake::channel().0,
             labels: Labels::current(),

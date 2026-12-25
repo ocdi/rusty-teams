@@ -195,6 +195,11 @@ pub struct NotificationCenter {
     #[cfg(target_os = "linux")]
     desktop_avatar_cache: HashMap<String, (u64, NotificationImage)>,
     last_tray_presence: Option<TrayPresence>,
+    meeting_menu: Option<(String, Vec<platform::MeetingShortcut>)>,
+    meeting_check: Instant,
+    active_meeting: Option<u64>,
+    #[cfg(windows)]
+    jump_list: Option<platform::JumpList>,
     app_icon: AppIcon,
     badge_test: Option<Instant>,
     native_status: Option<&'static str>,
@@ -249,6 +254,7 @@ impl NotificationCenter {
         let locale_observation = cx.observe_global::<ActiveLocale>(|this, cx| {
             // Locale changes the presence title; force a tray sync.
             this.last_tray_presence = None;
+            this.meeting_check = Instant::now();
             this.relocalize_tray();
             this.sync_tray(cx);
         });
@@ -386,6 +392,11 @@ impl NotificationCenter {
             #[cfg(target_os = "linux")]
             desktop_avatar_cache: HashMap::new(),
             last_tray_presence,
+            meeting_menu: None,
+            meeting_check: Instant::now(),
+            active_meeting: None,
+            #[cfg(windows)]
+            jump_list: None,
             app_icon,
             badge_test: None,
             native_status: None,
@@ -403,6 +414,12 @@ impl NotificationCenter {
         };
         center.refresh_badge(cx);
         single_instance::wake_on_command(&center.waker);
+        #[cfg(windows)]
+        cx.on_app_quit(|this, _| {
+            this.jump_list.take();
+            async {}
+        })
+        .detach();
         cx.spawn(async move |this, cx| {
             let mut delay = TICK;
             loop {
@@ -704,6 +721,7 @@ impl NotificationCenter {
     pub fn follow_call(&mut self, state: &Entity<AppState>, cx: &mut Context<Self>) {
         if self.calls != *state {
             self.calls = state.clone();
+            self.meeting_check = Instant::now();
             self.sync_call_sounds(cx);
             // The quiet call banner warns while a call is in progress.
             cx.notify();
@@ -741,6 +759,9 @@ impl NotificationCenter {
         cx: &mut Context<Self>,
     ) {
         match event {
+            AppEvent::CallHistory | AppEvent::Calendar(_) if *source == self.home => {
+                self.meeting_check = Instant::now();
+            }
             AppEvent::Messages(conversation_id) => self.on_messages(source, conversation_id, cx),
             AppEvent::OrgMessage(message) => self.present_org_message(message, cx),
             AppEvent::Ring if *source == self.home => self.on_rings_changed(cx),
@@ -748,6 +769,13 @@ impl NotificationCenter {
             AppEvent::MeetingChime if *source == self.home => self.on_meeting_chime(cx),
             AppEvent::CallTone(tone) if *source == self.calls => self.on_call_tone(*tone, cx),
             AppEvent::Call if *source == self.calls => {
+                // Media updates are frequent. Rebuild immediately only when
+                // the active meeting changes, including entry from the lobby.
+                let key = super::up_next::current_key(self.calls.read(cx), self.calls.entity_id());
+                if key != self.active_meeting {
+                    self.active_meeting = key;
+                    self.meeting_check = Instant::now();
+                }
                 self.sync_call_sounds(cx);
                 // The quiet call banner warns while a call is in progress.
                 cx.notify();
@@ -1966,6 +1994,10 @@ impl NotificationCenter {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
+        if now >= self.meeting_check && !self.demo_mode {
+            self.meeting_check = now + Duration::from_secs(10);
+            self.sync_meetings(cx);
+        }
         let (fade_in, slow) = (self.animated(FADE_IN), self.animated(SLOW_FADE));
         for id in self.stack.expired(now) {
             self.stack.fade_out(id, now, slow);
@@ -2058,6 +2090,13 @@ impl NotificationCenter {
         cx.spawn(async move |this, cx| {
             for command in commands {
                 this.update(cx, |this, cx| {
+                    if let Some(key) = command
+                        .strip_prefix("meeting-shortcut ")
+                        .and_then(|s| s.parse().ok())
+                    {
+                        this.open_meeting(key, cx);
+                        return;
+                    }
                     this.calls
                         .update(cx, |state, cx| state.run_remote_command(&command, cx))
                 })
@@ -2499,12 +2538,63 @@ impl NotificationCenter {
         }
     }
 
+    fn meeting_choices(&self, cx: &App) -> Vec<super::up_next::Choice> {
+        super::up_next::choices(
+            self.home.read(cx),
+            self.calls.read(cx),
+            self.calls.entity_id(),
+        )
+    }
+
+    fn sync_meetings(&mut self, cx: &App) {
+        self.active_meeting =
+            super::up_next::current_key(self.calls.read(cx), self.calls.entity_id());
+        let choices = self.meeting_choices(cx);
+        let menu = (
+            tr("tray.up_next"),
+            choices.into_iter().map(|c| c.shortcut).collect::<Vec<_>>(),
+        );
+        if self.meeting_menu.as_ref() == Some(&menu) {
+            return;
+        }
+        #[cfg(windows)]
+        self.jump_list
+            .get_or_insert_with(platform::JumpList::new)
+            .update(menu.clone());
+        #[cfg(not(windows))]
+        if let Some(tray) = &mut self.tray {
+            tray.set_meetings(menu.0.clone(), menu.1.clone());
+        }
+        self.meeting_menu = Some(menu);
+    }
+
+    fn open_meeting(&mut self, key: u64, cx: &mut Context<Self>) {
+        // A menu can stay open while the call ends or an event changes.
+        let Some(choice) = self
+            .meeting_choices(cx)
+            .into_iter()
+            .find(|c| c.shortcut.key == key)
+        else {
+            return;
+        };
+        match choice.action {
+            super::up_next::Action::Return => app_hooks::raise_meeting(&self.calls, cx),
+            super::up_next::Action::Join(url, subject) => {
+                self.raise_main_window(cx);
+                self.home.update(cx, |state, cx| {
+                    state.join_calendar_meeting(Some(&url), &subject, cx)
+                });
+            }
+        }
+    }
+
     fn poll_tray(&mut self, cx: &mut Context<Self>) {
         let commands = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for command in commands {
             match command {
                 TrayCommand::Toggle => self.toggle_main_window(cx),
                 TrayCommand::Open => self.raise_main_window(cx),
+                TrayCommand::Meeting(key) => self.open_meeting(key, cx),
                 TrayCommand::SetStatus(kind) => {
                     let forced = ForcedAvailability {
                         kind,
@@ -2625,6 +2715,8 @@ impl NotificationCenter {
     }
 
     fn show_in_tray(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.meeting_menu = None;
+        self.meeting_check = Instant::now();
         if !shown {
             self.tray = None;
             self.last_tray_presence = None;

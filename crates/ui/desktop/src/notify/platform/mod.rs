@@ -1,5 +1,9 @@
 #[cfg(windows)]
+mod jump_list;
+#[cfg(windows)]
 mod windows_impl;
+#[cfg(windows)]
+pub use jump_list::{JumpList, meeting_app_id};
 #[cfg(windows)]
 pub use windows_impl::*;
 
@@ -41,6 +45,15 @@ pub use stub::*;
 
 pub type NativeHandle = isize;
 
+pub const MEETING_FLAG: &str = "--meeting-shortcut";
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MeetingShortcut {
+    pub key: u64,
+    pub label: String,
+    pub now: bool,
+}
+
 #[cfg_attr(not(windows), allow(dead_code))]
 mod stack_plan;
 
@@ -81,6 +94,7 @@ pub struct ShareGeometry {
 pub enum TrayCommand {
     Toggle,
     Open,
+    Meeting(u64),
     SetStatus(chatsvc::ForcedKind),
     SetStatusDuration(crate::status_choice::StatusDuration),
     ResetStatus,
