@@ -98,6 +98,7 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             tr("settings.notifications.flash_taskbar"),
             tr("settings.notifications.hide_in_calls"),
             tr("settings.notifications.send_test"),
+            tr("settings.notifications.activity_links"),
         ],
         SettingsSection::Appearance => vec![
             tr("settings.appearance.language.title"),
@@ -527,6 +528,7 @@ mod tests {
                 "settings.notifications.flash_taskbar",
                 "settings.notifications.hide_in_calls",
                 "settings.notifications.send_test",
+                "settings.notifications.activity_links",
             ],
             SettingsSection::Appearance => &[
                 "settings.appearance.language.title",

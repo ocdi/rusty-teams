@@ -1,8 +1,10 @@
 mod actions;
 pub mod feed;
+mod link;
 pub mod server;
 
 pub use feed::{Actor, Entry, Filter, Kind};
+pub use link::{ActivityLink, AppLinkRule};
 
 use crate::notify::Preview;
 

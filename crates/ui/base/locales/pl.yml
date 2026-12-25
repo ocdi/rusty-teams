@@ -324,6 +324,8 @@ settings:
     spellcheck_download_failed: "Nie udało się pobrać: %{languages}"
     spellcheck_downloading: "%{language} (pobieranie...)"
   notifications:
+    activity_links: "Linki z aktywności otwierane bez pytania"
+    ask_again: "Zapytaj ponownie"
     weekly_pause: "Cotygodniowa przerwa"
     pause_detail: "Wstrzymaj powiadomienia na tym urządzeniu w wybranych godzinach czasu lokalnego."
     pause_days: "Dni rozpoczęcia przerwy"
@@ -2600,6 +2602,12 @@ state:
     added_history_days: "Użytkownik %{initiator} dodał do czatu: %{targets} i udostępnił historię czatu z ostatnich dni: %{days}."
 activity:
   a_team: "zespołu"
+  cannot_open: "Rusty Teams nie może otworzyć tego powiadomienia. Brak prawidłowego linku."
+  open_app: "Otworzyć link z aplikacji %{app}?"
+  open_external: "Otworzyć to powiadomienie poza Rusty Teams?"
+  external_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w innej aplikacji?"
+  browser_detail: "Rusty Teams nie może wyświetlić tego powiadomienia. Otworzyć je w przeglądarce?"
+  remember_app: "Zawsze otwieraj powiadomienia z tej aplikacji w tej witrynie"
   added_you: "%{actor} dodaje Cię do: %{team}"
   agent_proposals: "Propozycje agentów"
   asked_join_meeting: "%{actor} prosi Cię o dołączenie do spotkania"

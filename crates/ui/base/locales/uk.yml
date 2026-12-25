@@ -324,6 +324,8 @@ settings:
     spellcheck_download_failed: "Не вдалося завантажити: %{languages}"
     spellcheck_downloading: "%{language} (завантаження...)"
   notifications:
+    activity_links: "Посилання зі стрічки дій, які відкриваються без підтвердження"
+    ask_again: "Запитати знову"
     weekly_pause: "Щотижнева пауза"
     pause_detail: "Призупиняти сповіщення на цьому пристрої у вибраний місцевий час."
     pause_days: "Дні початку паузи"
@@ -2600,6 +2602,12 @@ state:
     added_history_days: "%{initiator}: до чату додано %{targets}, надано доступ до історії чату за останні %{days} дн."
 activity:
   a_team: "без назви"
+  cannot_open: "Rusty Teams не може відкрити це сповіщення. Немає придатного посилання."
+  open_app: "Відкрити посилання з програми %{app}?"
+  open_external: "Відкрити це сповіщення поза Rusty Teams?"
+  external_detail: "Rusty Teams не може показати це сповіщення. Відкрити його в іншій програмі?"
+  browser_detail: "Rusty Teams не може показати це сповіщення. Відкрити його в браузері?"
+  remember_app: "Завжди відкривати сповіщення цієї програми на цьому сайті"
   added_you: "%{actor}: вас додано до команди %{team}"
   agent_proposals: "Пропозиції агентів"
   asked_join_meeting: "%{actor} запрошує вас приєднатися до наради"

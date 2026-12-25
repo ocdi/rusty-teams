@@ -324,6 +324,8 @@ settings:
     spellcheck_download_failed: "Download fehlgeschlagen: %{languages}"
     spellcheck_downloading: "%{language} (wird geladen...)"
   notifications:
+    activity_links: Aktivitätslinks, die ohne Rückfrage geöffnet werden
+    ask_again: Erneut fragen
     weekly_pause: "Wöchentliche Pause"
     pause_detail: "Benachrichtigungen auf diesem Gerät zu den gewählten Ortszeiten pausieren."
     pause_days: "Tage, an denen die Pause beginnt"
@@ -2600,6 +2602,12 @@ state:
     added_history_days: "%{initiator} hat %{targets} zum Chat hinzugefügt und den Chatverlauf der letzten %{days} Tage geteilt."
 activity:
   a_team: "einem Team"
+  cannot_open: "Rusty Teams kann diese Benachrichtigung nicht öffnen. Es gibt keinen gültigen Link."
+  open_app: "Link von %{app} öffnen?"
+  open_external: "Diese Benachrichtigung ausserhalb von Rusty Teams öffnen?"
+  external_detail: "Rusty Teams kann diese Benachrichtigung nicht anzeigen. Stattdessen in einer anderen App öffnen?"
+  browser_detail: "Rusty Teams kann diese Benachrichtigung nicht anzeigen. Stattdessen im Browser öffnen?"
+  remember_app: "Benachrichtigungen dieser App immer auf dieser Website öffnen"
   added_you: "%{actor} hat Sie zu %{team} hinzugefügt"
   agent_proposals: "Vorschläge der Agenten"
   asked_join_meeting: "%{actor} hat Sie gebeten, an einer Besprechung teilzunehmen"

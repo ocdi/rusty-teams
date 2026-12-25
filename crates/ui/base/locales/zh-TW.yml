@@ -324,6 +324,8 @@ settings:
     spellcheck_download_failed: "無法下載：%{languages}"
     spellcheck_downloading: "%{language}（下載中...）"
   notifications:
+    activity_links: "不詢問就開啟的活動連結"
+    ask_again: "再次詢問"
     weekly_pause: "每週暫停時段"
     pause_detail: "在指定的本機時間暫停這台裝置的通知。"
     pause_days: "開始暫停的星期"
@@ -2600,6 +2602,12 @@ state:
     added_history_days: "%{initiator} 已將 %{targets} 新增至聊天，並分享過去 %{days} 天的聊天記錄。"
 activity:
   a_team: "團隊"
+  cannot_open: "Rusty Teams 無法開啟此通知。沒有可用的連結。"
+  open_app: "要開啟來自 %{app} 的連結嗎？"
+  open_external: "要在 Rusty Teams 以外開啟此通知嗎？"
+  external_detail: "Rusty Teams 無法顯示此通知。要在其他應用程式中開啟嗎？"
+  browser_detail: "Rusty Teams 無法顯示此通知。要在瀏覽器中開啟嗎？"
+  remember_app: "一律在此網站開啟來自此應用程式的通知"
   added_you: "%{actor} 已將您新增至 %{team}"
   agent_proposals: "代理程式提案"
   asked_join_meeting: "%{actor} 邀請您加入會議"

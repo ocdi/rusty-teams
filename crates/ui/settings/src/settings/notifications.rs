@@ -305,6 +305,7 @@ pub fn render(
             ChatSettingChange::MeetingChats,
         ))
         .child(hide_in_calls)
+        .children(activity_link_rows(center, cx))
         .child(caption(tr("settings.caption.people")))
         .child(control_row(
             manage_status_notifications(),
@@ -427,6 +428,34 @@ fn pause_time(app: &Entity<AppState>, pause: WeeklyPause, start: bool) -> impl I
         })
         .collect();
     select(id, clock_label(&current), false, choices)
+}
+
+fn activity_link_rows(center: &Entity<NotificationCenter>, cx: &App) -> Vec<Div> {
+    let rules = &center.read(cx).settings().activity_links;
+    if rules.is_empty() {
+        return Vec::new();
+    }
+    let mut rows = vec![caption(tr("settings.notifications.activity_links"))];
+    for (index, rule) in rules.iter().enumerate() {
+        let center = center.clone();
+        let rule = rule.clone();
+        rows.push(control_row(
+            rule.app.clone(),
+            rule.origin.clone(),
+            text_button(
+                ("activity-ask-again", index),
+                tr("settings.notifications.ask_again"),
+            )
+            .on_click(move |_, _, cx| {
+                center.update(cx, |center, cx| {
+                    center.update_settings(cx, |settings| {
+                        settings.activity_links.retain(|saved| saved != &rule)
+                    })
+                });
+            }),
+        ));
+    }
+    rows
 }
 
 fn followed_rows(app: &Entity<AppState>, cx: &App) -> Vec<Div> {

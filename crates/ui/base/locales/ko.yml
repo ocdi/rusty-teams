@@ -324,6 +324,8 @@ settings:
     spellcheck_download_failed: "다운로드하지 못했습니다: %{languages}"
     spellcheck_downloading: "%{language}(다운로드 중...)"
   notifications:
+    activity_links: "확인 없이 열 활동 링크"
+    ask_again: "다시 묻기"
     weekly_pause: "매주 알림 일시 중지"
     pause_detail: "이 장치에서 선택한 현지 시간에 알림을 일시 중지합니다."
     pause_days: "일시 중지를 시작할 요일"
@@ -2600,6 +2602,12 @@ state:
     added_history_days: "%{initiator} 님이 채팅에 다음 사용자를 추가하고 지난 %{days}일간의 채팅 기록을 공유했습니다: %{targets}."
 activity:
   a_team: "팀"
+  cannot_open: "사용할 수 있는 링크가 없어 Rusty Teams에서 이 알림을 열 수 없습니다."
+  open_app: "%{app}의 링크를 여시겠어요?"
+  open_external: "이 알림을 Rusty Teams 외부에서 여시겠어요?"
+  external_detail: "Rusty Teams에서 이 알림을 표시할 수 없습니다. 다른 앱에서 여시겠어요?"
+  browser_detail: "Rusty Teams에서 이 알림을 표시할 수 없습니다. 브라우저에서 여시겠어요?"
+  remember_app: "이 사이트에서 이 앱의 알림 항상 열기"
   added_you: "%{actor} 님이 회원님을 %{team}에 추가했습니다."
   agent_proposals: "에이전트 제안"
   asked_join_meeting: "%{actor} 님이 모임 참가를 요청했습니다."
