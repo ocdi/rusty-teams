@@ -2103,6 +2103,8 @@ composer:
     everyone: "채팅의 모든 사람에게 알림"
     not_in_chat: "이 채팅에 없음"
     suggestions: "제안"
+    tag_one: "1명"
+    tag_many: "%{count}명"
     tag: "태그"
     team: "팀"
   plus:

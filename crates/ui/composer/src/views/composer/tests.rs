@@ -4,6 +4,20 @@ use super::{
 };
 
 #[test]
+fn tag_subtitle_distinguishes_unknown_and_known_counts() {
+    let label = |member_count| {
+        super::mentions::candidate_subtitle(&teams_core::MentionCandidate::Tag {
+            tag_id: "tag-design".into(),
+            name: "Designers".into(),
+            member_count,
+        })
+    };
+    assert_eq!(label(None), "Tag");
+    assert_eq!(label(Some(1)), "1 person");
+    assert_eq!(label(Some(3)), "3 people");
+}
+
+#[test]
 fn new_line_mode_keeps_plain_enter_and_sends_on_ctrl_enter() {
     assert!(enter_starts_line(EnterKeyBehavior::NewLine, false, false));
     assert!(!enter_starts_line(EnterKeyBehavior::NewLine, false, true));
@@ -283,6 +297,31 @@ mod keys {
     } else {
         "ctrl-y"
     };
+
+    #[gpui_kit::test]
+    fn choosing_a_channel_tag_keeps_its_tag_id(cx: &mut TestAppContext) {
+        let mut typist = typist(cx);
+        let composer = typist.composer.clone();
+        typist.act(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_conversation("demo-channel-1-1", window, cx);
+            });
+        });
+        typist.type_text("@desi");
+        typist.press("tab");
+        let outgoing = typist.outgoing();
+        assert_eq!(
+            outgoing.mentions,
+            [
+                teams_core::MentionInput::tag("demo-tag-design", "Designers")
+                    .at_offset(&outgoing.draft, 0)
+                    .unwrap()
+            ]
+        );
+        let (html, placed) = teams_core::apply_mentions(&outgoing.html(), &outgoing.mentions);
+        assert_eq!(html, r#"<at id="0">Designers</at>"#);
+        assert_eq!(placed.len(), 1);
+    }
 
     #[gpui_kit::test]
     fn select_all_selects_the_whole_draft(cx: &mut TestAppContext) {

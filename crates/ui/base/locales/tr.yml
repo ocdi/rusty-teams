@@ -2103,6 +2103,8 @@ composer:
     everyone: "Sohbetteki herkese bildir"
     not_in_chat: "Bu sohbette değil"
     suggestions: "Öneriler"
+    tag_one: "1 kişi"
+    tag_many: "%{count} kişi"
     tag: Etiket
     team: Ekip
   plus:

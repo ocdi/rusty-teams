@@ -2103,6 +2103,8 @@ composer:
     everyone: Notifica tutti nella chat
     not_in_chat: Non in questa chat
     suggestions: Suggerimenti
+    tag_one: "1 persona"
+    tag_many: "%{count} persone"
     tag: Tag
     team: Team
   plus:

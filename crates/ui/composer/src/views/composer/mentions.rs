@@ -17,7 +17,7 @@ use super::super::avatar::{bot_avatar, person_avatar, square_avatar};
 use super::super::widgets::symbol;
 use crate::card_state::BotIdentity;
 use crate::data::Directory;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 use crate::runtime;
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::title_bar::TITLE_BAR_HEIGHT;
@@ -59,7 +59,7 @@ pub fn active_mention(
     (!rejected).then(|| (at..cursor, query.to_owned()))
 }
 
-fn candidate_subtitle(candidate: &MentionCandidate) -> String {
+pub(super) fn candidate_subtitle(candidate: &MentionCandidate) -> String {
     match candidate {
         MentionCandidate::Person(person) => {
             // Teams shows the address; it tells people with the same name apart.
@@ -81,7 +81,14 @@ fn candidate_subtitle(candidate: &MentionCandidate) -> String {
         }
         MentionCandidate::Channel { .. } => tr("composer.mention.channel"),
         MentionCandidate::Team { .. } => tr("composer.mention.team"),
-        MentionCandidate::Tag { .. } => tr("composer.mention.tag"),
+        MentionCandidate::Tag { member_count, .. } => match member_count {
+            Some(1) => tr("composer.mention.tag_one"),
+            Some(count) => tr_with(
+                "composer.mention.tag_many",
+                &[("count", &count.to_string())],
+            ),
+            None => tr("composer.mention.tag"),
+        },
         MentionCandidate::Bot { description, .. } => description.clone().unwrap_or_default(),
         MentionCandidate::Everyone { .. } => tr("composer.mention.everyone"),
     }
@@ -93,8 +100,12 @@ fn candidate_avatar(candidate: &MentionCandidate, directory: &Directory) -> AnyE
         MentionCandidate::Person(person) => {
             person_avatar(directory, Some(&person.user_id), name, 28.)
         }
-        MentionCandidate::Everyone { .. } => symbol_avatar("group", 28., 14.),
-        MentionCandidate::Tag { .. } => symbol_avatar("tag", 28., 7.),
+        MentionCandidate::Everyone { .. } => {
+            symbol_avatar("group", theme::surface_raised(), theme::text())
+        }
+        MentionCandidate::Tag { .. } => {
+            symbol_avatar("sell", theme::accent_soft(), theme::accent_text())
+        }
         // An AMS icon needs the account: the stored bot avatar, fetched with it, shows instead.
         MentionCandidate::Bot {
             bot_id, icon_url, ..
@@ -115,16 +126,16 @@ fn candidate_avatar(candidate: &MentionCandidate, directory: &Directory) -> AnyE
     }
 }
 
-fn symbol_avatar(symbol_name: &str, size: f32, radius: f32) -> AnyElement {
+fn symbol_avatar(symbol_name: &str, background: Hsla, foreground: Hsla) -> AnyElement {
     div()
-        .size(px(size))
+        .size(px(28.))
         .flex_none()
         .flex()
         .items_center()
         .justify_center()
-        .rounded(px(radius))
-        .bg(theme::surface_raised())
-        .child(symbol(symbol_name, 16., theme::text()))
+        .rounded_full()
+        .bg(background)
+        .child(symbol(symbol_name, 16., foreground))
         .into_any_element()
 }
 
@@ -392,6 +403,7 @@ impl Composer {
         let (mut candidates, add_someone) = self
             .popup
             .take()
+            .filter(|popup| popup.range.start == range.start && query.starts_with(&popup.query))
             .map(|popup| (popup.candidates, popup.add_someone))
             .unwrap_or_default();
         // Enter before the lookup answers must not pick someone the new text rules out,
@@ -671,7 +683,7 @@ impl Composer {
         });
         let add_someone = popup.add_someone.then(|| {
             (
-                symbol_avatar("person_add", 28., 14.),
+                symbol_avatar("person_add", theme::surface_raised(), theme::text()),
                 tr("composer.mention.add_someone"),
                 String::new(),
             )
@@ -703,6 +715,13 @@ impl Composer {
                                 div()
                                     .truncate()
                                     .text_size(theme::text_label())
+                                    .when(
+                                        matches!(
+                                            popup.candidates.get(index),
+                                            Some(MentionCandidate::Tag { .. })
+                                        ),
+                                        |name| name.font_weight(FontWeight::SEMIBOLD),
+                                    )
                                     .text_color(theme::text())
                                     .child(name),
                             )
