@@ -90,6 +90,12 @@ The body follows the PR template: `## Summary` shown first (a few sentences, a B
 8. Title: `type(scope): message`. Type is one of `feat fix perf refactor docs test chore ci build`, the scope is lowercase, no emoji. Write it from the user's view. It becomes the release note line.
 9. After opening, check the PR gate's comment, or run `python3 .github/scripts/pr_gate.py --dry-run <PR number>`. If it lists anything, add it; if the PR is a draft, mark it ready for review again.
 
+## Keeping fork main clean
+
+- On every upstream sync, fetch both remotes and rebase or rebuild `main` on the latest `upstream/main`. Keep a linear history with one focused commit per fork change. Fold follow-ups into their feature and drop changes already incorporated upstream after checking for remaining fork differences. Do not merge upstream into fork `main`.
+- Before rewriting published history, save the old tip on a backup branch and account for any remote changes. Verify the resulting diff and run focused checks. Push rewritten `main` only with an explicit `--force-with-lease=refs/heads/main:<verified-old-oid>`. If the lease fails, stop and inspect the new commits.
+- Update `FORK_STATUS.md`. Finish with the primary checkout clean on `main`, synchronized with `origin/main`, zero behind the fetched upstream tip and ahead only by the remaining fork changes. Leave PR and test branches independent.
+
 ## Rust build storage (fork)
 
 - Prefer the shared Cargo target directory. Across worktrees, set `CARGO_TARGET_DIR` to the same absolute path.

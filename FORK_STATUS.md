@@ -64,13 +64,16 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 ## Updating this page
 
+Keep `main` **zero behind upstream after each sync**, with one commit per remaining fork change. Follow the [fork sync rules](AGENTS.md#keeping-fork-main-clean). In the count below, the first number should be zero and the second should match the fork commits listed by `git log`.
+
 Keep **Allow edits by maintainers** enabled on each upstream PR. Check `maintainerCanModify` on open PRs and fetch the branch before editing so maintainer pushes are preserved.
 
 After integrating a fix or changing a PR, refresh the date, branch revision and status. Move merged work to the last table. Earlier `feat/*` branches are development snapshots; use the PR head listed above for review fixes.
 
 ```sh
 git fetch upstream main
-git merge-base main upstream/main
+git rev-list --left-right --count upstream/main...main
+git log --oneline upstream/main..main
 git diff --stat upstream/main...main
 git ls-remote --heads origin
 gh pr list -R danieldaeschle/rusty-teams --author ocdi --state all --limit 100 \
