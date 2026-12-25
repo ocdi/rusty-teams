@@ -59,6 +59,11 @@ pub fn queue_command(command: &str) {
     }
 }
 
+pub(crate) fn deliver_in_background(command: &str) {
+    queue_command(command);
+    WAKER.wake();
+}
+
 pub fn take_commands() -> Vec<String> {
     std::mem::take(&mut *COMMANDS.lock().unwrap())
 }
@@ -104,8 +109,7 @@ fn launch_activation_token() -> Option<String> {
 fn received(message: &[u8]) {
     let message = String::from_utf8_lossy(message);
     if let Some(command) = message.strip_prefix(BACKGROUND_PREFIX) {
-        queue_command(command.trim());
-        WAKER.wake();
+        deliver_in_background(command.trim());
         return;
     }
     let (token, command) = decode(&message);

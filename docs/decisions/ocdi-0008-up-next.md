@@ -3,8 +3,8 @@
 [Microsoft's quick actions guide](https://support.microsoft.com/en-us/teams/notifications-settings/take-quick-actions-in-microsoft-teams)
 and the Windows screenshot in [#1370](https://github.com/danieldaeschle/rusty-teams/issues/1370)
 show a taskbar Jump List with three entries under **Up next**. This prototype
-covers the meeting section. On Linux and macOS it uses the existing tray or
-menu bar menu. The Windows tray keeps its regular commands.
+covers the meeting section. Linux uses the tray and Ubuntu Dock; macOS uses
+the menu bar. The Windows tray keeps its regular commands.
 
 The prototype uses today's local calendar and an active meeting, with at most
 three rows. A scheduled time range alone does not establish that anyone has
@@ -35,4 +35,20 @@ Linux tests cover menu ordering, filtering, keys and activation. The Windows
 Jump List module was type-checked separately against the Windows MSVC target.
 On December 25, Windows testing confirmed the current meeting appeared and a
 newly scheduled meeting appeared shortly afterward. Windows activation and
-native Linux tray and macOS menu behavior still need verification.
+macOS menu behavior still need verification.
+
+## Linux check
+
+The Linux tray showed the current and upcoming meetings in nested GNOME.
+Ubuntu Dock also reads a `com.canonical.dbusmenu` quicklist from the same
+session bus connection that publishes the unread badge. Its `launcherAPI.js`
+and `appIcons.js` describe the launcher signal and the dynamic menu section.
+The menu uses fresh item IDs on refresh. Clicks resolve to the same local
+meeting keys as the tray and are rechecked against the current meeting list.
+
+With Ubuntu Dock enabled, right-click the running app's dock icon. In an
+isolated GNOME 51 session the dock displayed the heading, two synthetic
+meetings and the unread badge. A separate libdbusmenu client verified the
+click, badge refresh and removal of all rows. Verify live activation by
+selecting an upcoming meeting, cancelling prejoin and returning to a running
+meeting. Desktops without quicklist support can still use the tray.

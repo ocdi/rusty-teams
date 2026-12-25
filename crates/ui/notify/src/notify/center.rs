@@ -2557,6 +2557,10 @@ impl NotificationCenter {
         if self.meeting_menu.as_ref() == Some(&menu) {
             return;
         }
+        #[cfg(target_os = "linux")]
+        if let Some(launcher) = &self.launcher_badge {
+            launcher.set_meetings(menu.clone());
+        }
         #[cfg(windows)]
         self.jump_list
             .get_or_insert_with(platform::JumpList::new)
