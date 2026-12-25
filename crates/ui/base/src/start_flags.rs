@@ -8,6 +8,7 @@ pub const JOIN_FLAG: &str = "--join";
 pub const HANG_UP_FLAG: &str = "--hang-up";
 pub const ADMIT_ALL_FLAG: &str = "--admit-all";
 pub const UNMUTE_FLAG: &str = "--unmute";
+pub const TOGGLE_MUTE_FLAG: &str = "--toggle-mute";
 pub const CALL_FLAG: &str = "--call";
 
 const ONE_SHOT_WITH_VALUE: [&str; 9] = [
@@ -21,12 +22,13 @@ const ONE_SHOT_WITH_VALUE: [&str; 9] = [
     JOIN_FLAG,
     CALL_FLAG,
 ];
-const ONE_SHOT: [&str; 5] = [
+const ONE_SHOT: [&str; 6] = [
     "--switcher",
     "--reply-last",
     HANG_UP_FLAG,
     ADMIT_ALL_FLAG,
     UNMUTE_FLAG,
+    TOGGLE_MUTE_FLAG,
 ];
 
 /// Flags the startup parser consumes together with the next argument as their value. Kept
@@ -169,6 +171,7 @@ mod tests {
             "--query",
             "standup",
             HANG_UP_FLAG,
+            TOGGLE_MUTE_FLAG,
             "--database",
             "cache.sqlite3",
             "--autostart",
