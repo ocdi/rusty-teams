@@ -6,7 +6,9 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Verification
 
-The [maintainer's Windows check](https://github.com/danieldaeschle/rusty-teams/pull/645#issuecomment-8032605039) confirmed three guest names, automatic mute and no ghost participant after cancellation. The preview now follows the service's 409 redirect to the conversation hosting the meeting. Fork diagnostics retain numeric codes only. On Ubuntu 26.10, 486 focused tests, the app build and a headless preview passed on 0.12.0. Manual microphone override and larger meetings still need live verification. A [partial roster update can still lose a lower count](https://github.com/danieldaeschle/rusty-teams/pull/645#discussion_r5046136688).
+The [maintainer's Windows check](https://github.com/danieldaeschle/rusty-teams/pull/645#issuecomment-8032605039) confirmed three guest names, automatic mute and no ghost participant after cancellation. The preview now follows the service's 409 redirect to the conversation hosting the meeting. Fork diagnostics retain numeric codes only. Manual microphone override and larger meetings still need live verification.
+
+The [#645 follow-up](https://github.com/danieldaeschle/rusty-teams/pull/645#discussion_r5046136688) keeps a lower count through subsequent name edits. On Ubuntu 26.10, 379 focused tests passed on [`fix/prejoin-partial-count`](https://github.com/ocdi/rusty-teams/tree/fix/prejoin-partial-count) (`f0ef6492`) and 359 on fork `main`. Windows testing confirmed **Up next** showed the current meeting and refreshed to include a newly scheduled meeting.
 
 The [Windows diagnostics branch](https://github.com/ocdi/rusty-teams/tree/test/windows-captions-prejoin) (`25f0d966`) predates the preview redirect fix. Its 435 focused tests passed on Linux. Live Windows testing confirmed seven finalized caption rows from 22 updates on an earlier build. The latest caption fixes still need live verification.
 

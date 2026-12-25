@@ -33,4 +33,6 @@ does not publish desktop menus. In a test account with scheduled Teams meetings:
 
 Linux tests cover menu ordering, filtering, keys and activation. The Windows
 Jump List module was type-checked separately against the Windows MSVC target.
-Native Windows and macOS behavior still needs verification.
+On December 25, Windows testing confirmed the current meeting appeared and a
+newly scheduled meeting appeared shortly afterward. Windows activation and
+native Linux tray and macOS menu behavior still need verification.

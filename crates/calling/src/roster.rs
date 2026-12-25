@@ -162,6 +162,9 @@ pub struct Member {
     pub in_lobby: bool,
     pub(crate) joined: bool,
     pub(crate) membership_since: u64,
+    /// Last roster sequence confirming this membership, independent of the
+    /// participant's version. A name edit confirms presence without a new join.
+    pub(crate) confirmed_at: u64,
     pub audio_sources: Vec<u32>,
     pub video_source: Option<u32>,
     pub screen_source: Option<u32>,
@@ -207,7 +210,7 @@ pub struct Roster {
     departed_versions: BTreeMap<String, u64>,
     // A count drop invalidates names without proving anyone specific left.
     // A full list at that same sequence can still confirm them.
-    preview_cutoffs: BTreeMap<String, u64>,
+    preview_cutoffs: BTreeMap<String, (u64, u64)>,
     /// Present people a partial answer listed: updates at or below its sequence number are
     /// older than the answer's state for them.
     listed_floors: BTreeMap<String, u64>,
@@ -308,8 +311,16 @@ impl Roster {
             // Confirmation supersedes the count, but never changes a member's
             // own version. A later list may advance it by just one.
             let cutoff = self.preview_cutoffs.get(mri).copied();
-            let confirmed = full_sequence.filter(|seq| cutoff.is_some_and(|floor| *seq >= floor));
-            if confirmed.is_none() && cutoff.is_some_and(|floor| version <= floor) {
+            let confirmed =
+                full_sequence.filter(|seq| cutoff.is_some_and(|(floor, _)| *seq >= floor));
+            // A new roster sequence can carry a participant version below the
+            // headcount sequence. Compare each against its own previous value.
+            if confirmed.is_none()
+                && cutoff.is_some_and(|(floor, previous)| {
+                    body["sequenceNumber"].as_u64().unwrap_or(version) <= floor
+                        || version < previous
+                })
+            {
                 continue;
             }
             if self
@@ -359,12 +370,15 @@ impl Roster {
             if let Some(sequence) = confirmed {
                 self.listed_floors.insert(mri.clone(), sequence);
             }
-            let member = member_from(
+            let mut member = member_from(
                 mri,
                 participant,
                 version,
                 known.map(|index| &self.members[index]),
             );
+            member.confirmed_at = member
+                .confirmed_at
+                .max(body["sequenceNumber"].as_u64().unwrap_or(version));
             // Snapshots from before admission did not see the meeting; people
             // already in it now arrive with older versions.
             if self.own_mri.as_deref() == Some(mri.as_str())
@@ -402,9 +416,10 @@ impl Roster {
                 return true;
             }
             // A delayed delta must not restore a name invalidated by a headcount.
-            let floor = member.version.max(sequence.unwrap_or_default());
+            let floor = sequence.unwrap_or(member.version);
             if floor > 0 {
-                self.preview_cutoffs.insert(member.mri.clone(), floor);
+                self.preview_cutoffs
+                    .insert(member.mri.clone(), (floor, member.version));
             }
             false
         });
@@ -519,7 +534,8 @@ impl Roster {
             }
             self.snapshot_sequence = Some(self.snapshot_sequence.unwrap_or_default().max(sequence));
             self.absence_floor = Some(self.absence_floor.unwrap_or_default().max(sequence));
-            self.preview_cutoffs.retain(|_, floor| *floor > sequence);
+            self.preview_cutoffs
+                .retain(|_, (floor, _)| *floor > sequence);
             // Departures below the meeting floor stay covered after admission
             // lowers the absence floor to it.
             if in_meeting {
@@ -1071,6 +1087,9 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
         membership_since: previous
             .filter(|member| member.joined == joined)
             .map_or(version, |member| member.membership_since),
+        confirmed_at: previous
+            .filter(|member| member.joined == joined)
+            .map_or(0, |member| member.confirmed_at),
         audio_sources,
         video_source: if !has_endpoints {
             (!on_hold)
