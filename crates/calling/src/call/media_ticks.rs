@@ -899,7 +899,8 @@ pub(super) async fn restart_ice(
     s.restart_requested = false;
     s.restart_attempted = true;
     s.restart_at = None;
-    let replace = begin_replacement(&mut s.negotiator, s.is_meeting, s.layout, s.local_hold);
+    let held = s.local_hold || s.signaling_hold();
+    let replace = begin_replacement(&mut s.negotiator, s.is_meeting, s.layout, held);
     let detail = if replace {
         "replacing media connection inside meeting"
     } else {
