@@ -632,7 +632,12 @@ impl FunPicker {
                 .map(|cell| match custom_name {
                     Some(name) => cell
                         .tooltip(move |window, cx| Tooltip::new(name.clone()).build(window, cx))
-                        .child(custom_image(glyph, &self.app.read(cx).directory, 22.)),
+                        .child(custom_image(
+                            glyph,
+                            &self.app.read(cx).directory,
+                            22.,
+                            ("fun-picker-image", cell_id).into(),
+                        )),
                     None => cell.child(emoticons::picture(&shown, 20.)),
                 })
                 .when(toneable, |cell| {

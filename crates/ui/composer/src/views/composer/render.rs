@@ -503,7 +503,12 @@ impl Render for Composer {
             .token(move |context, _, cx| {
                 if let Some(key) = custom_emoji::key(context.token())
                     && let Ok(image) = tokens_composer.read_with(cx, |this, cx| {
-                        emoji_popup::custom_image(key, &this.app.read(cx).directory, 20.)
+                        emoji_popup::custom_image(
+                            key,
+                            &this.app.read(cx).directory,
+                            20.,
+                            ("draft-emoji", context.range().start).into(),
+                        )
                     })
                 {
                     return div()
