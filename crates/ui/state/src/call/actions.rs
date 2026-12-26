@@ -2621,6 +2621,21 @@ impl AppState {
                                 name,
                             })
                             .collect(),
+                        lobby: if conversation_id == CHANNEL {
+                            let guests = super::demo::DEMO_WAITING;
+                            calling::call::prejoin::Lobby {
+                                count: guests.len(),
+                                people: guests
+                                    .into_iter()
+                                    .map(|name| calling::meeting::LiveAttendee {
+                                        user_id: None,
+                                        name: name.into(),
+                                    })
+                                    .collect(),
+                            }
+                        } else {
+                            Default::default()
+                        },
                         ..Default::default()
                     },
                     thread_id: conversation_id.to_owned(),

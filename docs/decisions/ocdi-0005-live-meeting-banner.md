@@ -36,7 +36,14 @@ verification.
 Include the signed-in account once when the roster shows a live call on
 another device. A subscriber, a lobby entry or a preheated client alone
 does not qualify. Keep this separate from prejoin's count of other people,
-which drives automatic mute. This is a fork behavior awaiting live testing.
+which drives automatic mute. Live testing confirmed the other device's avatar.
+
+Show **Waiting in lobby** separately for the organizer and for accounts
+identified as co-organizers or presenters in the roster. Once connected,
+use the call's existing admission permission. Show a count when that is
+all the service supplies, and let the user open the list when names are
+available. Admission stays in the call window. This fork addition uses
+the existing roster subscription and needs live verification.
 
 `ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,

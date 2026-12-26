@@ -10,7 +10,9 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Verification
 
-**Joined on another device:** 207 focused tests passed on Ubuntu 26.10 and the Linux app built. Synthetic rosters verified the banner counts this account once across devices and prejoin still counts only others. Live verification requires Teams to send the other device's call endpoint in the preview roster.
+**Lobby:** 394 focused tests passed on Ubuntu 26.10 and the Linux app built. Headless demo checks covered the waiting list and a narrow banner. Check whether Teams supplies the lobby count and guest names before joining locally.
+
+**Joined on another device:** Live testing confirmed the account avatar appears in the banner. Synthetic rosters verified the banner counts this account once across devices and prejoin still counts only others.
 
 **Calendar banner:** 328 focused tests passed on Ubuntu 26.10, including calendar eligibility, channel priority, prejoin handoff from a calendar link and layout checks. Linux build passed. Verify attendance and observer visibility in a live non-channel meeting before proposing an upstream change.
 
@@ -34,7 +36,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
-| Show live attendees on channel and calendar meeting banners and share the roster with prejoin. | — | Awaiting live testing before a possible follow-up to [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118). | [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md) |
+| Show live attendees and a separate waiting list on channel and calendar meeting banners. Share the roster with prejoin. | — | Live testing in progress before a possible follow-up to [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118). | [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md) |
 | Restrict preview end diagnostics to numeric codes. | — | Fork only | [Preview](crates/calling/src/call/prejoin.rs) |
 | Preserve hold during media replacement and match the current meeting banner by conversation when the target is missing. | — | Fork only | [Media](crates/calling/src/call/media_ticks.rs) · [Banner](crates/ui/state/src/call/reminder.rs) |
 | Use `userDisplayName` when captions omit `displayName`. | — | Fork only | [Captions](crates/calling/src/captions.rs) |

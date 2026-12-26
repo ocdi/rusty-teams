@@ -51,12 +51,22 @@ impl MeetingBanner {
 fn connected_people(model: &CallModel) -> LiveAttendance {
     let mut attendance = LiveAttendance::default();
     for tile in &model.tiles {
-        if tile.state != TileState::Present || tile.mri.starts_with("28:") {
+        if tile.mri.starts_with("28:") {
             continue;
         }
-        attendance.count += 1;
+        let people = match tile.state {
+            TileState::Present => {
+                attendance.count += 1;
+                &mut attendance.people
+            }
+            TileState::InLobby if model.can_admit() => {
+                attendance.lobby.count += 1;
+                &mut attendance.lobby.people
+            }
+            _ => continue,
+        };
         if !tile.name.trim().is_empty() {
-            attendance.people.push(LiveAttendee {
+            people.push(LiveAttendee {
                 user_id: tile.user_id.clone(),
                 name: tile.name.clone(),
             });
@@ -128,6 +138,9 @@ impl Render for MeetingBanner {
                     .child(format!("+{}", roster.count - shown)),
             );
         }
+        let lobby = (roster.lobby.count > 0).then(|| {
+            app_widgets::views::attendance::lobby_indicator(self.state.clone(), roster.clone())
+        });
         let faces = if shown == 0 {
             faces.into_any_element()
         } else {
@@ -189,6 +202,7 @@ impl Render for MeetingBanner {
                     .font_weight(FontWeight::SEMIBOLD)
                     .child(title),
             )
+            .children(lobby)
             .children(clock.map(|text| div().flex_none().child(text)))
             .child(faces)
             .child(
@@ -236,6 +250,9 @@ mod tests {
     #[test]
     fn meeting_banner_only_lists_people_actually_in_the_call() {
         let mut model = CallModel::meeting("Planning", false);
+        model.state = calling::CallState::Connected {
+            since: std::time::Instant::now(),
+        };
         for (mri, state) in [
             ("8:orgid:ana", TileState::Present),
             ("8:orgid:bo", TileState::InLobby),
@@ -250,5 +267,11 @@ mod tests {
         let attendance = connected_people(&model);
         assert_eq!(attendance.count, 1);
         assert_eq!(attendance.people[0].name, "8:orgid:ana");
+        assert_eq!(attendance.lobby.count, 0);
+        model.can_end_meeting = true;
+        let organizer = connected_people(&model);
+        assert_eq!(organizer.count, 1);
+        assert_eq!(organizer.lobby.count, 1);
+        assert_eq!(organizer.lobby.people[0].name, "8:orgid:bo");
     }
 }
