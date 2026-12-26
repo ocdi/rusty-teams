@@ -38,7 +38,7 @@ impl BannerRoster {
         self.receiver
             .has_changed()
             .ok()?
-            .then(|| self.receiver.borrow().clone())
+            .then(|| self.receiver.borrow().clone().for_banner())
     }
 }
 
@@ -341,6 +341,7 @@ impl AppState {
             updates.send_replace(Arc::new(Attendance {
                 count: people.len(),
                 people,
+                ..Default::default()
             }));
         } else if !self.mode.read_only {
             let target = join.target.clone();
@@ -749,6 +750,7 @@ mod tests {
             updates.send_replace(Arc::new(Attendance {
                 count: 3,
                 people: vec![],
+                ..Default::default()
             }));
             let pending = state.prejoin.as_ref().unwrap();
             assert_eq!(pending.attendance().count, 3);
@@ -818,6 +820,7 @@ mod tests {
             updates.send_replace(Arc::new(Attendance {
                 count: 4,
                 people: vec![],
+                ..Default::default()
             }));
             let pending = state.prejoin.as_ref().unwrap();
             assert_eq!(pending.attendance().count, 4);

@@ -10,6 +10,8 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Verification
 
+**Joined on another device:** 207 focused tests passed on Ubuntu 26.10 and the Linux app built. Synthetic rosters verified the banner counts this account once across devices and prejoin still counts only others. Live verification requires Teams to send the other device's call endpoint in the preview roster.
+
 **Calendar banner:** 328 focused tests passed on Ubuntu 26.10, including calendar eligibility, channel priority, prejoin handoff from a calendar link and layout checks. Linux build passed. Verify attendance and observer visibility in a live non-channel meeting before proposing an upstream change.
 
 **Channel banner:** 436 focused tests passed on Ubuntu 26.10, plus two targeted Back to meeting checks. The Linux demo showed the same 11 attendees in the banner list and prejoin. Simulated signaling verified one subscription, no media invitation and cancellation after the last receiver closes. Live joins, departures and visibility from a second client still need testing.

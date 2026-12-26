@@ -33,6 +33,11 @@ displayed meeting gets a subscription. An invitation alone is insufficient.
 The Teams web trace covers channel headers; calendar behavior needs live
 verification.
 
+Include the signed-in account once when the roster shows a live call on
+another device. A subscriber, a lobby entry or a preheated client alone
+does not qualify. Keep this separate from prejoin's count of other people,
+which drives automatic mute. This is a fork behavior awaiting live testing.
+
 `ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,
 unexpired `awareness_conversationLiveState` entry with a join target.
