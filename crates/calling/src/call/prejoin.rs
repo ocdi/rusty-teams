@@ -58,7 +58,9 @@ impl LobbyState {
             m.in_lobby
                 && !m.mri.eq_ignore_ascii_case(own_mri)
                 && !m.mri.starts_with("28:")
-                && self.cleared_at.is_none_or(|floor| m.confirmed_at > floor)
+                && self
+                    .cleared_at
+                    .is_none_or(|floor| m.lobby_confirmed_at > floor)
         });
         let listed = waiting.clone().count();
         if let Some(count) = reported {
@@ -76,7 +78,9 @@ impl LobbyState {
                 self.count.saturating_sub(self.listed - listed)
             };
         }
-        if current && (reported.is_some() || full || listed != self.listed) {
+        // A guest joining does not invalidate another guest's delayed departure.
+        // Only an authoritative total or snapshot covers the entire lobby.
+        if current && (reported.is_some() || full) {
             self.sequence = sequence.or(self.sequence);
         }
         self.listed = listed;
@@ -394,6 +398,17 @@ pub enum RosterSource {
     Prejoin(Option<String>),
 }
 
+// A trusted host also serves the generic /epconv creation endpoint. Only
+// subscribe automatically to a specific conversation, including after a 409.
+fn running_owner(address: &str) -> bool {
+    let Ok(url) = url::Url::parse(address) else {
+        return false;
+    };
+    let mut path = url.path().trim_end_matches('/').rsplit('/');
+    let Some(id) = path.next() else { return false };
+    !id.is_empty() && matches!(path.next(), Some("conv" | "epconv" | "conversations"))
+}
+
 impl CallEngine {
     /// A separate participant and callback route, with no media invitation.
     /// The last receiver leaving closes the subscription, including during setup.
@@ -405,6 +420,12 @@ impl CallEngine {
         report: impl Fn(&str),
     ) {
         let inner = &self.inner;
+        if let RosterSource::Banner(url) = &source
+            && !running_owner(url)
+        {
+            report("no running conversation address");
+            return;
+        }
         tokio::select! {
             biased;
             _ = updates.closed() => return,
@@ -516,7 +537,11 @@ impl CallEngine {
                     }
                 }
             }
-            if moved_to.is_none() || moves == MOST_MOVES {
+            if moved_to.is_none()
+                || moves == MOST_MOVES
+                || updates.is_closed()
+                || (!allow_fallback && !moved_to.as_deref().is_some_and(running_owner))
+            {
                 break conversation;
             }
             moves += 1;
@@ -584,6 +609,25 @@ mod tests {
     use super::*;
 
     const ME: &str = "8:orgid:me";
+
+    #[test]
+    fn banner_owner_requires_a_specific_conversation_even_after_a_redirect() {
+        for url in [
+            crate::signaling::EPCONV_URL,
+            "https://api-amer.flightproxy.teams.microsoft.com/api/v2/epconv/?id=42",
+            "https://api.flightproxy.teams.microsoft.com/api/v2/epconv/42/..",
+        ] {
+            assert!(!running_owner(url));
+            let end = PreviewEnd::of(
+                "ended",
+                &json!({"code":409, "conversationUrl":{"Location":url}}),
+            );
+            assert!(!end.moved_to.as_deref().is_some_and(running_owner));
+        }
+        assert!(running_owner(
+            "https://api.flightproxy.teams.microsoft.com/api/v2/ep/owner/conv/42"
+        ));
+    }
 
     #[test]
     fn a_running_meeting_names_the_conversation_to_subscribe_to() {
@@ -1100,7 +1144,9 @@ mod tests {
             roster.update(&count(5, 0), false, ME).unwrap().lobby,
             Lobby::default()
         );
-        let unrelated = json!({"sequenceNumber":6,"participants":{"c":{"state":"active"}}});
+        let unrelated = json!({"sequenceNumber":6,"participants":{
+            "b":{"state":"active","details":{"displayName":"Bo Updated"}}
+        }});
         assert_eq!(
             roster.update(&unrelated, false, ME).unwrap().lobby,
             Lobby::default()
@@ -1118,6 +1164,24 @@ mod tests {
         let next = roster.update(&new_guest, false, ME).unwrap();
         assert_eq!(next.lobby.count, 1);
         assert_eq!(next.lobby.people[0].name, "Dee");
+    }
+
+    #[test]
+    fn banner_lobby_applies_delayed_departures_after_another_guest_arrives() {
+        let mut roster = PreviewRoster {
+            organizer: true,
+            ..Default::default()
+        };
+        for (seq, guest) in [(1, "a"), (3, "b")] {
+            let update = json!({"sequenceNumber":seq,"participants":{
+                (guest):{"state":"active","details":{"displayName":guest},"endpoints":{"pc":{"lobby":{}}}}
+            }});
+            roster.update(&update, false, ME).unwrap();
+        }
+        let left = json!({"sequenceNumber":2,"participants":{"a":null}});
+        let lobby = roster.update(&left, false, ME).unwrap().lobby;
+        assert_eq!(lobby.count, 1);
+        assert_eq!(lobby.people[0].name, "b");
     }
 
     #[test]

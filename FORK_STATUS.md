@@ -6,9 +6,11 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Open upstream PRs
 
-[Keep the lower meeting preview count through name edits · #1750](https://github.com/danieldaeschle/rusty-teams/pull/1750) follows up on [the #645 review](https://github.com/danieldaeschle/rusty-teams/pull/645#discussion_r5046136688) · [`fix/prejoin-partial-count`](https://github.com/ocdi/rusty-teams/tree/fix/prejoin-partial-count) at `bb5cee21`. The readiness gate passed.
+[See attendees and waiting guests on the live meeting banner · #1755](https://github.com/danieldaeschle/rusty-teams/pull/1755) follows up on [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118) and [#1202](https://github.com/danieldaeschle/rusty-teams/pull/1202) · [`feature/meeting-banner-attendance`](https://github.com/ocdi/rusty-teams/tree/feature/meeting-banner-attendance) at `24ac0930`, based on upstream `17ff8433`. Ready for review with maintainer edits enabled. [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md).
 
 ## Verification
+
+**#1755:** 490 focused tests passed on Ubuntu 26.10. Linux build and demo checks covered both lists and Join → prejoin. Live testing on the combined fork confirmed the guest after admission, the lobby indicator and the avatar from another computer. Verify the stricter running conversation URL check from review on a live meeting.
 
 **Banner clock:** 187 focused tests passed. Across two Linux demo captures at 00:07:39 and 00:07:40 only the seconds changed, with identical lobby label placement.
 
@@ -38,8 +40,6 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream status | Fork reference |
 | --- | --- | --- | --- |
-| Show live attendees and a separate waiting list on channel and calendar meeting banners. Share the roster with prejoin. | — | Live testing in progress before a possible follow-up to [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118). | [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md) |
-| Restrict preview end diagnostics to numeric codes. | — | Fork only | [Preview](crates/calling/src/call/prejoin.rs) |
 | Preserve hold during media replacement and match the current meeting banner by conversation when the target is missing. | — | Fork only | [Media](crates/calling/src/call/media_ticks.rs) · [Banner](crates/ui/state/src/call/reminder.rs) |
 | Use `userDisplayName` when captions omit `displayName`. | — | Fork only | [Captions](crates/calling/src/captions.rs) |
 | Show channel tag counts and retain suggestions only for the same growing mention query. | — | Fork only | [Mentions](crates/ui/composer/src/views/composer/mentions.rs) |
@@ -54,6 +54,7 @@ All of these are on fork `main`. A dash means there is no separate branch for th
 
 | Fix | Isolated branch | Upstream outcome |
 | --- | --- | --- |
+| Keep the lower meeting preview count through name edits | [`fix/prejoin-partial-count`](https://github.com/ocdi/rusty-teams/tree/fix/prejoin-partial-count) at `35396b20` | [#1750](https://github.com/danieldaeschle/rusty-teams/pull/1750) merged as `17ff8433`, including the maintainer's lobby admission fix |
 | Show Up next on the Windows taskbar and Ubuntu Dock. | [`upstream-pr/up-next`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/up-next) | [#1709](https://github.com/danieldaeschle/rusty-teams/pull/1709) merged as `7b3db0e3` |
 | [Show preview attendance and mute by default with three others present](docs/decisions/ocdi-0007-prejoin-roster-lifetime.md) · [Issue #641](https://github.com/danieldaeschle/rusty-teams/issues/641) | [`upstream-pr/prejoin`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/prejoin) · `6dbfe293` | [#645 merged](https://github.com/danieldaeschle/rusty-teams/pull/645) · `c69eb2ce`. [Vietnamese labels added upstream](https://github.com/danieldaeschle/rusty-teams/commit/c360d20b). |
 | Keep growing captions on the same overlay and transcript row, retaining timestamps and separate completed sentences. | [`upstream-pr/caption-updates`](https://github.com/ocdi/rusty-teams/tree/upstream-pr/caption-updates) · `451193d5` | [#1589 merged](https://github.com/danieldaeschle/rusty-teams/pull/1589) · `d9f35c0e` |

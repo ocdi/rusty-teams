@@ -48,10 +48,21 @@ impl MeetingBanner {
     }
 }
 
-fn connected_people(model: &CallModel) -> LiveAttendance {
+fn connected_people(model: &CallModel, own_name: Option<&str>) -> LiveAttendance {
     let mut attendance = LiveAttendance::default();
+    // CallModel keeps our identity outside the remote tile list.
+    if let Some(mri) = model.own_mri.as_deref().filter(|_| !model.lobby) {
+        attendance.count = 1;
+        attendance.people.push(LiveAttendee {
+            user_id: mri.strip_prefix("8:orgid:").map(str::to_owned),
+            name: own_name
+                .filter(|name| !name.trim().is_empty())
+                .map(str::to_owned)
+                .unwrap_or_else(|| tr("common.you")),
+        });
+    }
     for tile in &model.tiles {
-        if tile.mri.starts_with("28:") {
+        if tile.mri.starts_with("28:") || model.own_mri.as_ref() == Some(&tile.mri) {
             continue;
         }
         let people = match tile.state {
@@ -77,22 +88,17 @@ fn connected_people(model: &CallModel) -> LiveAttendance {
 
 impl Render for MeetingBanner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let state = self.state.read(cx);
-        let Some((meeting, title)) = state.meeting_banner() else {
+        let Some(displayed) = self.state.update(cx, |state, _| state.displayed_meeting()) else {
             self.roster = None;
             self.tick = None;
             return div().into_any_element();
         };
-        let target = meeting.map(|live| (live.thread_id.clone(), live.message_id.clone()));
-        let started_at = meeting.and_then(|live| live.started_at);
-        let fallback = meeting.map(|live| live.attendance.clone());
-        let active = state.call.as_ref().map(|call| call.id);
+        let target = displayed.target;
+        let title = displayed.title;
+        let started_at = displayed.started_at;
         // Sample on the banner's existing clock. No subscriptions are needed
         // for channels that only have a camera icon in the sidebar.
-        self.roster = target.as_ref().and_then(|(thread, _)| {
-            self.state
-                .update(cx, |state, _| state.observe_banner_roster(thread))
-        });
+        self.roster = displayed.roster;
         let observed = self.roster.as_ref().and_then(|roster| roster.snapshot());
         if let Some(attendance) = &observed {
             let ids = attendance
@@ -105,12 +111,27 @@ impl Render for MeetingBanner {
                 .update(cx, |state, cx| state.request_avatars(ids, cx));
         }
         let state = self.state.read(cx);
+        let active = state.call.as_ref().map(|call| call.id);
         let roster = state
             .call
             .as_ref()
-            .map(|call| Arc::new(connected_people(&call.model)))
+            .map(|call| {
+                Arc::new(connected_people(
+                    &call.model,
+                    state
+                        .directory
+                        .me
+                        .as_ref()
+                        .map(|me| me.display_name.as_str()),
+                ))
+            })
             .or(observed)
-            .or_else(|| fallback.map(Arc::new))
+            .or_else(|| {
+                target
+                    .as_ref()
+                    .and_then(|(thread, _)| state.running_meeting(thread))
+                    .map(|live| Arc::new(live.attendance.clone()))
+            })
             .unwrap_or_default();
         let shown = roster.people.len().min(roster.count).min(2);
         let mut faces = h_flex().flex_none();
@@ -274,13 +295,16 @@ mod tests {
             tile.state = state;
             model.tiles.push(tile);
         }
-        let attendance = connected_people(&model);
+        let attendance = connected_people(&model, None);
         assert_eq!(attendance.count, 1);
         assert_eq!(attendance.people[0].name, "8:orgid:ana");
         assert_eq!(attendance.lobby.count, 0);
         model.can_end_meeting = true;
-        let organizer = connected_people(&model);
-        assert_eq!(organizer.count, 1);
+        model.own_mri = Some("8:orgid:me".into());
+        let organizer = connected_people(&model, Some("Mara"));
+        assert_eq!(organizer.count, 2);
+        assert_eq!(organizer.people[0].name, "Mara");
+        assert_eq!(organizer.people[0].user_id.as_deref(), Some("me"));
         assert_eq!(organizer.lobby.count, 1);
         assert_eq!(organizer.lobby.people[0].name, "8:orgid:bo");
     }

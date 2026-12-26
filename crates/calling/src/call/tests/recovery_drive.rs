@@ -339,7 +339,7 @@ async fn banner_roster_never_falls_back_to_creating_a_conversation() {
     let Plan::Outgoing(CallSpec::Meeting(target)) = demo_meeting() else {
         unreachable!()
     };
-    let owner = "https://teams.microsoft.com/stale-owner";
+    let owner = "https://teams.microsoft.com/conv/stale-owner";
     let (updates, _banner) = tokio::sync::watch::channel(Arc::default());
     tokio::time::timeout(
         Duration::from_secs(5),

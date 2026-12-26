@@ -19,6 +19,13 @@ const OPTIONS_META_KEY: &str = "prejoin_options";
 const MUTE_AT_OTHER_ATTENDEES: usize = 3;
 const BANNER_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
+pub struct DisplayedMeeting {
+    pub title: String,
+    pub target: Option<(String, Option<String>)>,
+    pub started_at: Option<i64>,
+    pub roster: Option<Rc<BannerRoster>>,
+}
+
 /// Owned by the banner, never by the sidebar discovery loop.
 pub struct BannerRoster {
     target: MeetingTarget,
@@ -219,7 +226,23 @@ impl PendingJoin {
 }
 
 impl AppState {
-    pub fn observe_banner_roster(&mut self, thread: &str) -> Option<Rc<BannerRoster>> {
+    /// Select once per render so the calendar window and the observed meeting agree.
+    pub fn displayed_meeting(&mut self) -> Option<DisplayedMeeting> {
+        let (live, title) = self.meeting_banner()?;
+        let target = live.map(|meeting| (meeting.thread_id.clone(), meeting.message_id.clone()));
+        let started_at = live.and_then(|meeting| meeting.started_at);
+        let roster = target
+            .as_ref()
+            .and_then(|(thread, _)| self.start_banner_roster(thread));
+        Some(DisplayedMeeting {
+            title,
+            target,
+            started_at,
+            roster,
+        })
+    }
+
+    fn start_banner_roster(&mut self, thread: &str) -> Option<Rc<BannerRoster>> {
         if self.mode.demo
             || self.mode.context != crate::account_context::TeamsContext::Work
             || self.call.is_some()
@@ -227,14 +250,7 @@ impl AppState {
         {
             return None;
         }
-        // Only the displayed meeting may create a signaling participant.
-        // Calendar selection already checks the occurrence window and join link.
-        let (Some(live), _) = self.meeting_banner()? else {
-            return None;
-        };
-        if live.thread_id != thread {
-            return None;
-        }
+        let live = self.running_meeting(thread)?;
         let channel = self
             .sidebar
             .teams
@@ -353,7 +369,9 @@ impl AppState {
             if let (Some(roster), Some(url)) = (self.banner_roster.upgrade(), live_url.as_deref())
                 && let Some(current) = live.and_then(|meeting| meeting.target())
                 && roster.matches(&current, url)
-                && roster.receiver.has_changed().is_ok()
+                // Until the first roster arrives the banner's owner request
+                // may still fail. Explicit Join must retain its service fallback.
+                && matches!(roster.receiver.has_changed(), Ok(true))
             {
                 return roster.receiver.clone();
             }
@@ -652,6 +670,14 @@ mod tests {
     use super::*;
     use crate::app_state::Mode;
 
+    impl AppState {
+        fn observe_banner_roster(&mut self, thread: &str) -> Option<Rc<BannerRoster>> {
+            self.displayed_meeting()?
+                .roster
+                .filter(|roster| roster.target.thread_id == thread)
+        }
+    }
+
     fn demo_app(cx: &mut gpui_kit::TestAppContext) -> gpui_kit::Entity<AppState> {
         cx.update(gpui_kit::init);
         let store = Arc::new(store::Store::open_in_memory().unwrap());
@@ -745,6 +771,14 @@ mod tests {
             state.live_meetings.remove("demo-channel-1-1");
             assert!(state.observe_banner_roster(thread).is_some());
             state.join_meeting_link(&link, cx);
+            assert_eq!(
+                updates.receiver_count(),
+                1,
+                "pending observation cannot supply prejoin fallback"
+            );
+            state.cancel_prejoin(state.prejoin.as_ref().unwrap().id, cx);
+            updates.send_replace(Arc::default());
+            state.join_meeting_link(&link, cx);
             assert_eq!(updates.receiver_count(), 2);
             drop(roster);
             updates.send_replace(Arc::new(Attendance {
@@ -796,6 +830,7 @@ mod tests {
             state.call_elsewhere = true;
             assert!(state.observe_banner_roster(thread).is_none());
             state.call_elsewhere = false;
+            updates.send_replace(Arc::default());
             for (post, owner) in [
                 ("other", "https://api.conv.skype.com/conv/42"),
                 ("t3", "https://api.conv.skype.com/conv/other"),

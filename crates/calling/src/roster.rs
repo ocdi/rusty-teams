@@ -164,6 +164,8 @@ pub struct Member {
     pub(crate) joined: bool,
     /// Unlike `joined`, this requires explicit call evidence from a preview roster.
     pub(crate) joined_elsewhere: bool,
+    /// A name edit can confirm membership without confirming a lobby endpoint.
+    pub(crate) lobby_confirmed_at: u64,
     pub(crate) membership_since: u64,
     /// Last roster sequence confirming this membership, independent of the
     /// participant's version. A name edit confirms presence without a new join.
@@ -384,6 +386,9 @@ impl Roster {
                 known.map(|index| &self.members[index]),
             );
             if self.preview {
+                if member.in_lobby && participant.get("endpoints").is_some() {
+                    member.lobby_confirmed_at = sequence;
+                }
                 if let Some(local) = &self.preview_endpoint
                     && let Some(endpoints) = participant.get("endpoints")
                 {
@@ -1121,6 +1126,7 @@ fn member_from(mri: &str, participant: &Value, version: u64, previous: Option<&M
         in_lobby,
         joined,
         joined_elsewhere: previous.is_some_and(|member| member.joined_elsewhere),
+        lobby_confirmed_at: previous.map_or(0, |member| member.lobby_confirmed_at),
         // Metadata changes do not start a new stay, but lobby admission does.
         membership_since: previous
             .filter(|member| member.joined == joined)

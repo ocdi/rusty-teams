@@ -18,7 +18,8 @@ then a matching calendar occurrence. Keep the channel post ID through Join.
 Open prejoin only on Join. For the displayed live channel post or calendar meeting, observe
 attendance through its validated conversation URL. A stale URL must never
 start a meeting. Use thread details until a roster arrives; an empty roster
-clears the faces. Once joined, use the call's present participants.
+clears the faces. Once joined, use the call's present participants and
+include the admitted local identity once.
 
 Teams web build `169aca2e04797c31` (channel header modules `976111`,
 `348309`, `313376` and `ObservableCallService.observe`) subscribes without
@@ -49,7 +50,7 @@ identified as co-organizers or presenters in the roster. Once connected,
 use the call's existing admission permission. Show a count when that is
 all the service supplies, and let the user open the list when names are
 available. Admission stays in the call window. This fork addition uses
-the existing roster subscription and needs live verification.
+the existing roster subscription. Live testing confirmed the indicator.
 
 `ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,
