@@ -10,6 +10,10 @@ date: 2026-12-18
 Channel meetings can start without an invitation. The prejoin roster is
 accurate, but subscribing creates a participant and a callback route.
 
+During a live lobby check, the Teams PWA showed a meeting banner in the
+meeting chat. Keep the fork's global banner so people can follow the
+meeting and see waiting guests while working in another chat.
+
 ## Decision
 
 Use the same joinable thread state for the sidebar cameras and banner.

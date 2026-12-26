@@ -10,7 +10,7 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Verification
 
-**#1755:** 577 focused tests passed on Ubuntu 26.10. Linux and Windows CI passed on `42e18e0f` without changing the calendar drag test. The latest revision also covers delayed totals after departures and isolates callbacks when the meeting moves. Linux build and demo checks covered both lists and Join → prejoin. Live testing confirmed the guest after admission, the lobby indicator and the avatar from another computer. The observer stayed out of People and the lobby on another account, including on dismissal. The remaining guest after a departure still needs a live retest.
+**#1755:** 577 focused tests passed on Ubuntu 26.10. Linux, Windows and macOS checks passed on `015a217f` without changing the calendar drag test. Linux build and demo checks covered both lists and Join → prejoin. Live testing confirmed the guest after admission, the lobby indicator and the avatar from another computer. The observer stayed out of People and the lobby on another account, including on dismissal. In a live retest on the combined fork, two guests joined and one left. The roster updated and kept the remaining guest visible.
 
 **Banner clock:** 187 focused tests passed. Across two Linux demo captures at 00:07:39 and 00:07:40 only the seconds changed, with identical lobby label placement.
 
