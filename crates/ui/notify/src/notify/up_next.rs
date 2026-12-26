@@ -142,6 +142,7 @@ fn build(
         items.push(Choice {
             shortcut: MeetingShortcut {
                 key: c.id,
+                now: true,
                 // A call can outlive a private invitation. Its model keeps
                 // the original subject even when the calendar drops it.
                 label: label(matching.map_or("", |(_, _, title)| title), None),
@@ -166,6 +167,7 @@ fn build(
         items.push(Choice {
             shortcut: MeetingShortcut {
                 key: KEYS.hash_one((&event.object_id, event.start, url)),
+                now: running,
                 label: label(title, (!running).then_some(event.start)),
             },
             action: Action::Join(url.to_owned(), event.subject.clone()),

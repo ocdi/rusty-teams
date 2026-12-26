@@ -21,6 +21,10 @@ const ID_RESET_STATUS: &str = "status:reset";
 
 pub struct Tray {
     icon: TrayIcon,
+    #[cfg(target_os = "macos")]
+    menu: Menu,
+    #[cfg(target_os = "macos")]
+    meetings: Vec<MenuItem>,
     open: MenuItem,
     status: Submenu,
     status_items: Vec<CheckMenuItem>,
@@ -165,12 +169,16 @@ impl Tray {
         let icon = TrayIconBuilder::new()
             .with_icon(icon_with_presence(&base, presence.kind)?)
             .with_tooltip(app_base::app_name())
-            .with_menu(Box::new(menu))
+            .with_menu(Box::new(menu.clone()))
             .with_menu_on_left_click(false)
             .build()
             .ok()?;
         Some(Tray {
             icon,
+            #[cfg(target_os = "macos")]
+            menu,
+            #[cfg(target_os = "macos")]
+            meetings: Vec::new(),
             open,
             status,
             status_items,
@@ -182,6 +190,28 @@ impl Tray {
             base,
             presence: Cell::new(presence.kind),
         })
+    }
+
+    #[cfg(target_os = "macos")]
+    pub fn set_meetings(&mut self, title: String, meetings: Vec<super::MeetingShortcut>) {
+        for item in self.meetings.drain(..) {
+            let _ = self.menu.remove(&item);
+        }
+        if meetings.is_empty() {
+            return;
+        }
+        self.meetings.push(MenuItem::new(title, false, None));
+        for meeting in meetings {
+            self.meetings.push(MenuItem::with_id(
+                format!("meeting:{}", meeting.key),
+                meeting.label,
+                true,
+                None,
+            ));
+        }
+        for (index, item) in self.meetings.iter().enumerate() {
+            let _ = self.menu.insert(item, 3 + index);
+        }
     }
 
     pub fn relocalize(&self) {
@@ -230,7 +260,9 @@ impl Tray {
                 ID_QUIT => TrayCommand::Quit,
                 ID_RESET_STATUS => TrayCommand::ResetStatus,
                 other => {
-                    if let Some(kind) = tray_status::parse_kind_id(other) {
+                    if let Some(key) = other.strip_prefix("meeting:").and_then(|s| s.parse().ok()) {
+                        TrayCommand::Meeting(key)
+                    } else if let Some(kind) = tray_status::parse_kind_id(other) {
                         TrayCommand::SetStatus(kind)
                     } else if let Some(duration) = tray_status::parse_duration_id(other) {
                         TrayCommand::SetStatusDuration(duration)

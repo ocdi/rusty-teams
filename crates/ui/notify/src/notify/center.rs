@@ -2083,11 +2083,7 @@ impl NotificationCenter {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        if cfg!(any(windows, target_os = "linux"))
-            && now >= self.meeting_check
-            && !self.demo_mode
-            && self.home.read(cx).database.is_none()
-        {
+        if now >= self.meeting_check && !self.demo_mode && self.home.read(cx).database.is_none() {
             self.meeting_check = now + Duration::from_secs(10);
             self.sync_meetings(cx);
         }
@@ -2659,6 +2655,10 @@ impl NotificationCenter {
         self.jump_list
             .get_or_insert_with(platform::JumpList::new)
             .update(menu.clone());
+        #[cfg(not(windows))]
+        if let Some(tray) = &mut self.tray {
+            tray.set_meetings(menu.0.clone(), menu.1.clone());
+        }
         self.meeting_menu = Some(menu);
     }
 
@@ -2688,6 +2688,7 @@ impl NotificationCenter {
             match command {
                 TrayCommand::Toggle => self.toggle_main_window(cx),
                 TrayCommand::Open => self.raise_main_window(cx),
+                TrayCommand::Meeting(key) => self.open_meeting(key, cx),
                 TrayCommand::SetStatus(kind) => {
                     let forced = ForcedAvailability {
                         kind,
@@ -2808,6 +2809,8 @@ impl NotificationCenter {
     }
 
     fn show_in_tray(&mut self, shown: bool, cx: &mut Context<Self>) {
+        self.meeting_menu = None;
+        self.meeting_check = Instant::now();
         if !shown {
             self.tray = None;
             self.last_tray_presence = None;

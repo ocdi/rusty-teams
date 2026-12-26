@@ -160,6 +160,7 @@ mod tests {
         MeetingShortcut {
             key,
             label: label.into(),
+            now: false,
         }
     }
 

@@ -51,6 +51,7 @@ pub const MEETING_FLAG: &str = "--meeting-shortcut";
 pub struct MeetingShortcut {
     pub key: u64,
     pub label: String,
+    pub now: bool,
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
@@ -93,6 +94,7 @@ pub struct ShareGeometry {
 pub enum TrayCommand {
     Toggle,
     Open,
+    Meeting(u64),
     SetStatus(chatsvc::ForcedKind),
     SetStatusDuration(crate::status_choice::StatusDuration),
     ResetStatus,
