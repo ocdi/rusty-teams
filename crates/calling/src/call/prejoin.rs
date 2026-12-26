@@ -242,13 +242,20 @@ impl PreviewRoster {
     }
 }
 
+/// Only an explicit Join may fall back to creating a conversation. A stale
+/// channel banner must never start a new meeting.
+pub enum RosterSource {
+    Banner(String),
+    Prejoin(Option<String>),
+}
+
 impl CallEngine {
     /// A separate participant and callback route, with no media invitation.
-    /// Dropping the pending join closes the receiver, including during setup.
-    pub async fn watch_prejoin(
+    /// The last receiver leaving closes the subscription, including during setup.
+    pub async fn watch_attendance(
         &self,
         target: &MeetingTarget,
-        live_url: Option<&str>,
+        source: RosterSource,
         updates: watch::Sender<Arc<Attendance>>,
         report: impl Fn(&str),
     ) {
@@ -274,7 +281,10 @@ impl CallEngine {
         let mut callbacks = inner.register_route(&links);
         // Teams subscribes to the conversation that already owns the meeting.
         // The cached address can expire between opening the chat and clicking Join.
-        let mut owner = live_url.map(str::to_owned);
+        let (mut owner, allow_fallback) = match source {
+            RosterSource::Banner(url) => (Some(url), false),
+            RosterSource::Prejoin(url) => (url, true),
+        };
         let mut moves = 0;
         let conversation = loop {
             let subscription = match owner.as_deref() {
@@ -282,7 +292,7 @@ impl CallEngine {
                     .subscribe_meeting_at(url, &from, &links, target)
                     .await
                 {
-                    Err(_) if !updates.is_closed() => {
+                    Err(_) if allow_fallback && !updates.is_closed() => {
                         report("live subscription failed, trying meeting service");
                         signaling.subscribe_meeting(&from, &links, target).await
                     }

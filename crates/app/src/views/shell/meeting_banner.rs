@@ -1,5 +1,6 @@
-use std::time::Duration;
+use std::{rc::Rc, sync::Arc, time::Duration};
 
+use calling::meeting::{LiveAttendance, LiveAttendee};
 use gpui_kit::component::{
     button::{Button, ButtonVariants as _},
     h_flex,
@@ -7,12 +8,14 @@ use gpui_kit::component::{
 use gpui_kit::*;
 
 use crate::app_state::AppState;
+use crate::call::{CallModel, TileState, prejoin::BannerRoster};
 use crate::i18n::tr;
 use crate::theme;
 use crate::views::{avatar::person_avatar, widgets::symbol};
 
 pub(super) struct MeetingBanner {
     state: Entity<AppState>,
+    roster: Option<Rc<BannerRoster>>,
     tick: Option<Task<()>>,
     _subscription: Subscription,
 }
@@ -22,6 +25,13 @@ impl MeetingBanner {
         // Prejoin opens and closes with a state notification, without a call event.
         let subscription = cx.observe(&state, |this, state, cx| {
             let state = state.read(cx);
+            if !state.shown
+                || state.prejoin.is_some()
+                || state.call.is_some()
+                || state.call_elsewhere
+            {
+                this.roster = None;
+            }
             if !state.shown {
                 this.tick = None;
             } else if this.tick.is_some() || !state.live_meetings.is_empty() || state.call.is_some()
@@ -31,32 +41,78 @@ impl MeetingBanner {
         });
         Self {
             state,
+            roster: None,
             tick: None,
             _subscription: subscription,
         }
     }
 }
 
+fn connected_people(model: &CallModel) -> LiveAttendance {
+    let mut attendance = LiveAttendance::default();
+    for tile in &model.tiles {
+        if tile.state != TileState::Present || tile.mri.starts_with("28:") {
+            continue;
+        }
+        attendance.count += 1;
+        if !tile.name.trim().is_empty() {
+            attendance.people.push(LiveAttendee {
+                user_id: tile.user_id.clone(),
+                name: tile.name.clone(),
+            });
+        }
+    }
+    attendance
+}
+
 impl Render for MeetingBanner {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let state = self.state.read(cx);
         let Some((meeting, title)) = state.meeting_banner() else {
+            self.roster = None;
             self.tick = None;
             return div().into_any_element();
         };
         let target = meeting.map(|live| (live.thread_id.clone(), live.message_id.clone()));
+        let started_at = meeting.and_then(|live| live.started_at);
+        let fallback = meeting.map(|live| live.attendance.clone());
         let active = state.call.as_ref().map(|call| call.id);
-        let empty = Default::default();
-        let roster = meeting.map(|live| &live.attendance).unwrap_or(&empty);
+        // Sample on the banner's existing clock. No subscriptions are needed
+        // for channels that only have a camera icon in the sidebar.
+        self.roster = target.as_ref().and_then(|(thread, _)| {
+            self.state
+                .update(cx, |state, _| state.observe_banner_roster(thread))
+        });
+        let observed = self.roster.as_ref().and_then(|roster| roster.snapshot());
+        if let Some(attendance) = &observed {
+            let ids = attendance
+                .people
+                .iter()
+                .take(2)
+                .filter_map(|p| p.user_id.clone())
+                .collect();
+            self.state
+                .update(cx, |state, cx| state.request_avatars(ids, cx));
+        }
+        let state = self.state.read(cx);
+        let roster = state
+            .call
+            .as_ref()
+            .map(|call| Arc::new(connected_people(&call.model)))
+            .or(observed)
+            .or_else(|| fallback.map(Arc::new))
+            .unwrap_or_default();
         let shown = roster.people.len().min(roster.count).min(2);
         let mut faces = h_flex().flex_none();
-        for person in roster.people.iter().take(shown) {
-            faces = faces.child(div().ml(px(-6.)).child(person_avatar(
-                &state.directory,
-                person.user_id.as_deref(),
-                &person.name,
-                24.,
-            )));
+        for (index, person) in roster.people.iter().take(shown).enumerate() {
+            faces = faces.child(div().ml(px(if index == 0 { 0. } else { -6. })).child(
+                person_avatar(
+                    &state.directory,
+                    person.user_id.as_deref(),
+                    &person.name,
+                    24.,
+                ),
+            ));
         }
         if roster.count > shown {
             faces = faces.child(
@@ -72,7 +128,22 @@ impl Render for MeetingBanner {
                     .child(format!("+{}", roster.count - shown)),
             );
         }
-        let clock = meeting.and_then(|live| live.started_at).map(|start| {
+        let faces = if shown == 0 {
+            faces.into_any_element()
+        } else {
+            app_widgets::views::attendance::people_popover(
+                "banner-people",
+                self.state.clone(),
+                roster,
+                Button::new("banner-people-button")
+                    .ghost()
+                    .compact()
+                    .accessibility_label(tr("calls.prejoin.in_meeting"))
+                    .h(px(28.))
+                    .child(faces),
+            )
+        };
+        let clock = started_at.map(|start| {
             let seconds = (chrono::Utc::now().timestamp() - start).max(0);
             format!(
                 "{:02}:{:02}:{:02}",
@@ -154,5 +225,30 @@ impl Render for MeetingBanner {
                     })),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::connected_people;
+    use crate::call::{CallModel, Tile, TileState};
+
+    #[test]
+    fn meeting_banner_only_lists_people_actually_in_the_call() {
+        let mut model = CallModel::meeting("Planning", false);
+        for (mri, state) in [
+            ("8:orgid:ana", TileState::Present),
+            ("8:orgid:bo", TileState::InLobby),
+            ("8:orgid:cam", TileState::Invited),
+            ("8:orgid:dee", TileState::Left),
+            ("28:bot", TileState::Present),
+        ] {
+            let mut tile = Tile::invited(mri, mri);
+            tile.state = state;
+            model.tiles.push(tile);
+        }
+        let attendance = connected_people(&model);
+        assert_eq!(attendance.count, 1);
+        assert_eq!(attendance.people[0].name, "8:orgid:ana");
     }
 }

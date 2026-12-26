@@ -15,8 +15,16 @@ accurate, but subscribing creates a participant and a callback route.
 Use the same joinable thread state for the sidebar cameras and banner.
 Prefer the selected live channel, then the most recently started live channel,
 then a matching calendar occurrence. Keep the channel post ID through Join.
-Use participant details only when provided by live state. Open prejoin only
-on Join.
+Open prejoin only on Join. For the displayed live channel post, observe
+attendance through its validated conversation URL. A stale URL must never
+start a meeting. Use thread details until a roster arrives; an empty roster
+clears the faces. Once joined, use the call's present participants.
+
+Teams web build `169aca2e04797c31` (channel header modules `976111`,
+`348309`, `313376` and `ObservableCallService.observe`) subscribes without
+media to the running conversation. Follow that behavior for the banner only.
+Show two faces and the remaining count. Opening **In this meeting** from
+the faces is a fork enhancement using the prejoin list.
 
 `ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,
@@ -42,6 +50,8 @@ provide a return action.
 
 ## Consequences
 
-The banner can show fewer faces than prejoin. If neither live state nor the
+The roster request creates a signaling participant without opening devices.
+Verify from another client that it stays invisible and leaves cleanly.
+If neither live state nor the
 anchored call-start event supplies a start time, elapsed time begins at first
 detection. A scheduled post's creation time is not a meeting start.

@@ -2613,13 +2613,17 @@ impl AppState {
                         } else {
                             DEMO_CROWD
                         },
-                        people: demo_guests(2)
-                            .into_iter()
-                            .map(|(_, name)| calling::meeting::LiveAttendee {
-                                user_id: None,
-                                name,
-                            })
-                            .collect(),
+                        people: demo_guests(if conversation_id == CHANNEL {
+                            DEMO_CROWD
+                        } else {
+                            2
+                        })
+                        .into_iter()
+                        .map(|(_, name)| calling::meeting::LiveAttendee {
+                            user_id: None,
+                            name,
+                        })
+                        .collect(),
                     },
                     thread_id: conversation_id.to_owned(),
                     message_id: (conversation_id == CHANNEL).then(|| "t3".to_owned()),

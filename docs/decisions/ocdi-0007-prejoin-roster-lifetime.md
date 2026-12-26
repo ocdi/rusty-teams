@@ -12,9 +12,12 @@ to call setup or give the preview its own subscription.
 
 ## Decision
 
-Give the preview its own participant ID and callback route. The pending join
-owns the receiver. Closing, replacing or confirming the preview drops it and
-the engine leaves the roster-only conversation.
+Keep the roster participant and callback route separate from call setup.
+When the [channel banner](ocdi-0005-live-meeting-banner.md) already observes
+the same target and conversation URL, prejoin takes a receiver before the
+banner disappears. Otherwise prejoin starts its own observation. Closing,
+replacing or confirming the preview drops its receiver. The engine leaves
+the roster-only conversation when the last receiver closes.
 
 ## Consequences
 
