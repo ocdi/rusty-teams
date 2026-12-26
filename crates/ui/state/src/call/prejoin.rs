@@ -220,28 +220,34 @@ impl PendingJoin {
 
 impl AppState {
     pub fn observe_banner_roster(&mut self, thread: &str) -> Option<Rc<BannerRoster>> {
-        if !self.shown
-            || self.mode.demo
-            || self.mode.read_only
+        if self.mode.demo
             || self.mode.context != crate::account_context::TeamsContext::Work
             || self.call.is_some()
             || self.held_call.is_some()
-            || self.call_elsewhere
-            || self.prejoin.is_some()
         {
             return None;
         }
-        let live = self.running_meeting(thread)?;
-        if live
-            .message_id
-            .as_deref()
-            .is_none_or(|id| id.is_empty() || id == "0")
-            || !self.sidebar.teams.iter().any(|team| {
-                team.channels
-                    .iter()
-                    .any(|channel| channel.id == live.thread_id)
-            })
-        {
+        // Only the displayed meeting may create a signaling participant.
+        // Calendar selection already checks the occurrence window and join link.
+        let (Some(live), _) = self.meeting_banner()? else {
+            return None;
+        };
+        if live.thread_id != thread {
+            return None;
+        }
+        let channel = self
+            .sidebar
+            .teams
+            .iter()
+            .any(|team| team.channels.iter().any(|channel| channel.id == thread));
+        // Channel meetings need a specific post; calendar chats use the default anchor.
+        let anchor = live.message_id.as_deref().unwrap_or("0");
+        let valid_anchor = if channel {
+            !anchor.is_empty() && anchor != "0"
+        } else {
+            anchor == "0"
+        };
+        if !valid_anchor {
             return None;
         }
         let target = live.target()?;
@@ -338,13 +344,14 @@ impl AppState {
             }));
         } else if !self.mode.read_only {
             let target = join.target.clone();
-            let live_url = self
-                .running_meeting(&target.thread_id)
-                .and_then(|meeting| meeting.prejoin_url(&target));
-            if let Some(roster) = self.banner_roster.upgrade()
-                && live_url
-                    .as_deref()
-                    .is_some_and(|url| roster.matches(&target, url))
+            let live = self.running_meeting(&target.thread_id);
+            let live_url = live.and_then(|meeting| meeting.prejoin_url(&target));
+            // A calendar link can omit meeting data and spell the default
+            // anchor differently. Validate the link above, then compare the
+            // cached roster with the current live target.
+            if let (Some(roster), Some(url)) = (self.banner_roster.upgrade(), live_url.as_deref())
+                && let Some(current) = live.and_then(|meeting| meeting.target())
+                && roster.matches(&current, url)
                 && roster.receiver.has_changed().is_ok()
             {
                 return roster.receiver.clone();
@@ -675,6 +682,79 @@ mod tests {
         assert_eq!(roster.snapshot().unwrap().count, 0);
         drop(updates);
         assert!(roster.snapshot().is_none());
+    }
+
+    #[gpui_kit::test]
+    fn calendar_banner_roster_requires_the_displayed_occurrence_and_shares_with_its_link(
+        cx: &mut TestAppContext,
+    ) {
+        let app = demo_app(cx);
+        app.update(cx, |state, cx| {
+            state.demo_live_meetings();
+            state.mode.demo = false;
+            let thread = "19:meeting_demo@thread.v2";
+            let mut live = state
+                .live_meetings
+                .remove("demo-chat-meeting-standup")
+                .unwrap();
+            live.thread_id = thread.into();
+            live.conversation_url = Some("https://api.conv.skype.com/conv/42".into());
+            live.meeting_code = Some("123456789".into());
+            let target = live.target().unwrap();
+            let link =
+                teams_core::meetup_join_url(thread, None, &target.tenant_id, &target.organizer_id)
+                    .unwrap();
+            let (updates, receiver) = watch::channel(Arc::default());
+            let roster = Rc::new(BannerRoster {
+                owner: live.prejoin_url(&target).unwrap(),
+                target,
+                started: std::time::Instant::now(),
+                receiver,
+            });
+            state.banner_roster = Rc::downgrade(&roster);
+            state.live_meetings.insert(thread.into(), live);
+            assert!(state.observe_banner_roster(thread).is_none());
+            let now = chrono::Utc::now();
+            state.calendar_events.push(chatsvc::CalendarEvent {
+                object_id: "standup".into(),
+                subject: "Standup".into(),
+                thread_id: Some(thread.into()),
+                join_url: Some(link.clone()),
+                online: true,
+                response: chatsvc::ResponseType::Accepted,
+                start: now - chrono::Duration::hours(1),
+                end: now - chrono::Duration::minutes(6),
+                ..Default::default()
+            });
+            assert!(state.observe_banner_roster(thread).is_none());
+            state.calendar_events[0].end = now + chrono::Duration::minutes(10);
+            state.calendar_events[0].cancelled = true;
+            assert!(state.observe_banner_roster(thread).is_none());
+            state.calendar_events[0].cancelled = false;
+            assert!(Rc::ptr_eq(
+                &state.observe_banner_roster(thread).unwrap(),
+                &roster
+            ));
+            crate::demo::seed(&state.store);
+            state.sidebar = state.store.sidebar().unwrap();
+            assert!(
+                state.observe_banner_roster(thread).is_none(),
+                "channel takes priority"
+            );
+            state.live_meetings.remove("demo-channel-1-1");
+            assert!(state.observe_banner_roster(thread).is_some());
+            state.join_meeting_link(&link, cx);
+            assert_eq!(updates.receiver_count(), 2);
+            drop(roster);
+            updates.send_replace(Arc::new(Attendance {
+                count: 3,
+                people: vec![],
+            }));
+            let pending = state.prejoin.as_ref().unwrap();
+            assert_eq!(pending.attendance().count, 3);
+            state.cancel_prejoin(pending.id, cx);
+            assert!(updates.is_closed());
+        });
     }
 
     #[gpui_kit::test]

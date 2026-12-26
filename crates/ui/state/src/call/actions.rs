@@ -2602,28 +2602,25 @@ impl AppState {
             DEMO_GROUP_CALL,
             CHANNEL,
         ] {
+            let count = if conversation_id == DEMO_LOBBY_MEETING {
+                DEMO_SMALL_MEETING
+            } else {
+                DEMO_CROWD
+            };
             self.live_meetings.insert(
                 conversation_id.to_owned(),
                 LiveMeeting {
                     subject: (conversation_id == CHANNEL).then(|| "Release 42 rollout".to_owned()),
                     started_at: Some(now_unix() - 453),
                     attendance: calling::meeting::LiveAttendance {
-                        count: if conversation_id == DEMO_LOBBY_MEETING {
-                            DEMO_SMALL_MEETING
-                        } else {
-                            DEMO_CROWD
-                        },
-                        people: demo_guests(if conversation_id == CHANNEL {
-                            DEMO_CROWD
-                        } else {
-                            2
-                        })
-                        .into_iter()
-                        .map(|(_, name)| calling::meeting::LiveAttendee {
-                            user_id: None,
-                            name,
-                        })
-                        .collect(),
+                        count,
+                        people: demo_guests(count)
+                            .into_iter()
+                            .map(|(_, name)| calling::meeting::LiveAttendee {
+                                user_id: None,
+                                name,
+                            })
+                            .collect(),
                     },
                     thread_id: conversation_id.to_owned(),
                     message_id: (conversation_id == CHANNEL).then(|| "t3".to_owned()),

@@ -15,7 +15,7 @@ accurate, but subscribing creates a participant and a callback route.
 Use the same joinable thread state for the sidebar cameras and banner.
 Prefer the selected live channel, then the most recently started live channel,
 then a matching calendar occurrence. Keep the channel post ID through Join.
-Open prejoin only on Join. For the displayed live channel post, observe
+Open prejoin only on Join. For the displayed live channel post or calendar meeting, observe
 attendance through its validated conversation URL. A stale URL must never
 start a meeting. Use thread details until a roster arrives; an empty roster
 clears the faces. Once joined, use the call's present participants.
@@ -25,6 +25,13 @@ Teams web build `169aca2e04797c31` (channel header modules `976111`,
 media to the running conversation. Follow that behavior for the banner only.
 Show two faces and the remaining count. Opening **In this meeting** from
 the faces is a fork enhancement using the prejoin list.
+
+Extend the channel behavior to live, non-channel Teams calendar meetings
+on the fork. Use the existing banner window (15 minutes before start to
+5 minutes after end) and default meeting anchor (`0` or absent). Only the
+displayed meeting gets a subscription. An invitation alone is insufficient.
+The Teams web trace covers channel headers; calendar behavior needs live
+verification.
 
 `ThreadUpdate` and `NewMessage` trigger a read of the existing chat service
 conversation endpoint (`view=msnp24Equivalent`). Look for an active,

@@ -13,7 +13,7 @@ to call setup or give the preview its own subscription.
 ## Decision
 
 Keep the roster participant and callback route separate from call setup.
-When the [channel banner](ocdi-0005-live-meeting-banner.md) already observes
+When the [meeting banner](ocdi-0005-live-meeting-banner.md) already observes
 the same target and conversation URL, prejoin takes a receiver before the
 banner disappears. Otherwise prejoin starts its own observation. Closing,
 replacing or confirming the preview drops its receiver. The engine leaves

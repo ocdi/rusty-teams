@@ -243,7 +243,7 @@ impl PreviewRoster {
 }
 
 /// Only an explicit Join may fall back to creating a conversation. A stale
-/// channel banner must never start a new meeting.
+/// banner must never start a new meeting.
 pub enum RosterSource {
     Banner(String),
     Prejoin(Option<String>),
