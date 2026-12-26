@@ -64,6 +64,7 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0047](0047-meeting-media-recovery.md) | Recover meeting media within the existing call |
 | [0048](0048-switching-meetings.md) | Wait for local media hold before switching meetings |
 | [0049](0049-prejoin-roster-lifetime.md) | Tie the meeting preview roster to the pending join |
+| [ocdi-0008](ocdi-0008-up-next.md) | Up next in desktop menus |
 | [0072](0072-editing-a-meeting-sends-only-the-changes.md) | Editing a meeting sends only the changes |
 | [0050](0050-firefox-profile-exempts-teams-from-tracking-protection.md) | The Firefox profile exempts the Teams sites from tracking protection |
 | [0051](0051-downloads-dialog-and-history.md) | Downloads dialog and saved-file history |
@@ -105,5 +106,13 @@ Statuses: `proposed`, `accepted`, `superseded`.
 | [0094](0094-printing-through-the-browser.md) | Printing goes through the browser |
 | [0095](0095-mcp-presence.md) | Presence for members of an allowed chat |
 | [0096](0096-the-teams-command.md) | The app's own executable is also a command line client |
+| [ocdi-0001](ocdi-0001-ubuntu-packages.md) | Ubuntu builds for the ocdi fork |
+| [ocdi-0002](ocdi-0002-activity-external-links.md) | Ask before opening Activity notifications outside Rusty Teams |
+| [ocdi-0003](ocdi-0003-meeting-media-recovery.md) | Recover meeting media within the existing call |
+| [ocdi-0004](ocdi-0004-switching-meetings.md) | Wait for local media hold before switching meetings |
+| [ocdi-0005](ocdi-0005-live-meeting-banner.md) | Show live meeting status without opening prejoin |
+| [ocdi-0006](ocdi-0006-background-mute.md) | Toggle call mute from a desktop shortcut |
+| [ocdi-0007](ocdi-0007-prejoin-roster-lifetime.md) | Tie the meeting preview roster to the pending join |
+| [ocdi-0008](ocdi-0008-up-next.md) | Up next in desktop menus |
 
 Records `0001` to `0021` are the decisions already shipped. `0024` to `0031` and `0033` are proposed. `0027` supersedes `0006`. `0041` is proposed to supersede `0017`. `0032` replaces the "no rename" line of `0013`. `0042` extends `0022` to macOS. `0059` stops the idle managed browser after parking. `0045` changes how `0003` talks to a Chromium browser. `0046` replaces the device track processing of `0027`. `0053` is proposed to supersede `0036`. `0001` follows Daniel's call-window note in `GUARDRAILS.md`. `0025` and `0031` are proposed for [#169](https://github.com/danieldaeschle/rusty-teams/issues/169).
