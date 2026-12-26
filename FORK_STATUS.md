@@ -6,11 +6,11 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Open upstream PRs
 
-[See attendees and waiting guests on the live meeting banner · #1755](https://github.com/danieldaeschle/rusty-teams/pull/1755) follows up on [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118) and [#1202](https://github.com/danieldaeschle/rusty-teams/pull/1202) · [`feature/meeting-banner-attendance`](https://github.com/ocdi/rusty-teams/tree/feature/meeting-banner-attendance) at `42e18e0f`, based on upstream `17ff8433`. Ready for review with maintainer edits enabled. [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md).
+[See attendees and waiting guests on the live meeting banner · #1755](https://github.com/danieldaeschle/rusty-teams/pull/1755) follows up on [#1118](https://github.com/danieldaeschle/rusty-teams/issues/1118) and [#1202](https://github.com/danieldaeschle/rusty-teams/pull/1202) · [`feature/meeting-banner-attendance`](https://github.com/ocdi/rusty-teams/tree/feature/meeting-banner-attendance) at `015a217f`, based on upstream `17ff8433`. Ready for review with maintainer edits enabled. [Banner design](docs/decisions/ocdi-0005-live-meeting-banner.md).
 
 ## Verification
 
-**#1755:** 575 focused tests passed on Ubuntu 26.10, including the calendar drag test that failed in the first Linux and Windows jobs. Linux build and demo checks covered both lists and Join → prejoin. Live testing confirmed the guest after admission, the lobby indicator and the avatar from another computer. The observer stayed out of People and the lobby on another account, including on dismissal. The remaining guest after a departure still needs a live retest.
+**#1755:** 577 focused tests passed on Ubuntu 26.10. Linux and Windows CI passed on `42e18e0f` without changing the calendar drag test. The latest revision also covers delayed totals after departures and isolates callbacks when the meeting moves. Linux build and demo checks covered both lists and Join → prejoin. Live testing confirmed the guest after admission, the lobby indicator and the avatar from another computer. The observer stayed out of People and the lobby on another account, including on dismissal. The remaining guest after a departure still needs a live retest.
 
 **Banner clock:** 187 focused tests passed. Across two Linux demo captures at 00:07:39 and 00:07:40 only the seconds changed, with identical lobby label placement.
 
