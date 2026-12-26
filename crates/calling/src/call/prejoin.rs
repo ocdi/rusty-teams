@@ -351,9 +351,10 @@ impl PreviewEnd {
             .iter()
             .find_map(|key| body.get(key))
             .unwrap_or(body);
-        let codes = ["code", "subCode", "phrase"]
+        // Service phrases are free text. Keep only numeric codes in diagnostics.
+        let codes = ["code", "subCode"]
             .iter()
-            .filter_map(|key| Some(format!(" {key}={}", end.get(key)?)))
+            .filter_map(|key| Some(format!(" {key}={}", end.get(key)?.as_u64()?)))
             .collect::<String>();
         let address = end["conversationUrl"]["Location"].as_str();
         PreviewEnd {
@@ -387,7 +388,8 @@ mod tests {
     fn a_running_meeting_names_the_conversation_to_subscribe_to() {
         let end = |code: u64, url: &str| {
             let body = json!({"conversationEnd": {
-                "code": code, "subCode": 5704, "conversationUrl": {"Location": url},
+                "code": code, "subCode": 5704, "phrase": "private service text",
+                "conversationUrl": {"Location": url},
             }});
             PreviewEnd::of("conversation ended", &body)
         };
