@@ -26,6 +26,12 @@ media to the running conversation. Follow that behavior for the banner only.
 Show two faces and the remaining count. Opening **In this meeting** from
 the faces is a fork enhancement using the prejoin list.
 
+Teams web's channel header in that build (`150633-5d03c7f6879fc5b1.js`)
+groups elapsed time with the avatars and Join on the right. Keep a fixed
+width for the clock so changing digits do not move the lobby indicator.
+Microsoft's [app-wide example](https://support.microsoft.com/en-us/teams/media/live-meeting-join-bar.png)
+does not show a timer.
+
 Extend the channel behavior to live, non-channel Teams calendar meetings
 on the fork. Use the existing banner window (15 minutes before start to
 5 minutes after end) and default meeting anchor (`0` or absent). Only the

@@ -203,7 +203,17 @@ impl Render for MeetingBanner {
                     .child(title),
             )
             .children(lobby)
-            .children(clock.map(|text| div().flex_none().child(text)))
+            .children(clock.map(|text| {
+                // Reserve the same space even if the font lacks tabular digits.
+                let extra_hours = text.len().saturating_sub("00:00:00".len());
+                div()
+                    .flex_none()
+                    .w(px(64. + 9. * extra_hours as f32))
+                    .text_right()
+                    .whitespace_nowrap()
+                    .font_features(FontFeatures(Arc::new(vec![("tnum".to_owned(), 1)])))
+                    .child(text)
+            }))
             .child(faces)
             .child(
                 Button::new("live-meeting-join")

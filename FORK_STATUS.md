@@ -10,6 +10,8 @@ Use `main` to run the combined client. Use the linked **isolated branch** to tes
 
 ## Verification
 
+**Banner clock:** 187 focused tests passed. Across two Linux demo captures at 00:07:39 and 00:07:40 only the seconds changed, with identical lobby label placement.
+
 **Lobby:** 394 focused tests passed on Ubuntu 26.10 and the Linux app built. Headless demo checks covered the waiting list and a narrow banner. Check whether Teams supplies the lobby count and guest names before joining locally.
 
 **Joined on another device:** Live testing confirmed the account avatar appears in the banner. Synthetic rosters verified the banner counts this account once across devices and prejoin still counts only others.
